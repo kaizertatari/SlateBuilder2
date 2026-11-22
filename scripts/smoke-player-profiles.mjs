@@ -67,6 +67,15 @@ const ww0 = art.players[100].with_without.find((w) => w.id === 101);
 ok(ww0 && ww0.n_without === 2, "with/without built from box participation");
 ok(art.teams.AAA.usage_absorption.some((x) => x.out === "AAA1"), "usage absorption lists the absent player");
 ok(art.players[100].blowout.blowout_n === 3, `blowout games counted (|margin| ≥ ${BLOWOUT_MARGIN})`);
+ok(art.players[100].schedule?.by_condition && art.players[100].tracking === null, "schedule summary present; no tracking store → tracking null");
+const tracking = { fetched_at: "t", league: { zone_fg: {}, closedef: {}, ast_per_potential: 0.5, reb_per_chance: 0.5 },
+  players: { "100": { id: 100, team: "AAA", gp: 8, passing: { ast: 3, potential_ast: 6 }, rebounding: { reb: 5, chances: 9, contest: 2, defer: 1 } }, "200": { id: 200, team: "BBB", gp: 8 } } };
+const art2 = buildProfiles({ box, players: {}, tracker: { teams: { AAA: team(100, 110), BBB: team(98, 114) } }, pregame: [], graded: [], tracking,
+  odds: { games: { x: { home: "AAA", away: "BBB", home_spread: -4, start_time: "2099-01-01T00:00:00Z" } } } });
+const t100 = art2.players[100].tracking;
+ok(t100?.playmaking.x_ast === 3 && t100.rebounding.x_reb === 4.5 && t100.opp === "BBB", "tracking attached with next opponent");
+ok(art2.teams.AAA.next_game?.load?.next === true && art2.players[100].schedule.next?.next === true, "next-game schedule load attached");
+ok(renderProfiles(art2).includes("Playmaking volume") && renderProfiles(art2).includes("Schedule load"), "tracking + schedule render");
 const md = renderProfiles(art);
 ok(md.includes("### AAA0 — Starter") && md.includes("Blowout risk") && md.includes("Prop record"), "report renders");
 

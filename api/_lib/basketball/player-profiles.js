@@ -10,12 +10,20 @@
 //   pregame  data/basketball/pregame/nba-<season>.jsonl rows (spreads + injuries)
 //   graded   readGraded({ league: "NBA" })            (PP lines + engine verdicts with outcomes)
 //   odds     data/odds.json                           (upcoming spreads, optional)
+//   tracking data/basketball/tracking/nba-<season>.json (optional — shot profile, playmaking,
+//            rebounding, on/off, lineups, matchups; see nba-tracking.js)
 //
 // Per player: role + archetype, stat line, strengths / weaknesses (percentile
 // vs position group), consistency (SD, floor/ceiling), blowout risk (expected
 // minutes by spread), with/without every rotation teammate, foul trouble, prop
-// record (PP lines + engine picks), trend, splits, anomalies, history.
+// record (PP lines + engine picks), schedule load (rest, 3-in-4, travel, time
+// zones), tracking (shot zones + shooting luck, touches / potential assists,
+// rebound chances, on/off + lineups + primary defenders), trend, splits,
+// anomalies, history.
 // Read by no rule — a scouting artifact.
+
+import { scheduleLoad } from "./arenas.js";
+import { shotProfile, playmaking, rebounding, courtImpact } from "./nba-tracking.js";
 
 const ESPN_ABBR = { NY: "NYK", GS: "GSW", SA: "SAS", NO: "NOP", UTAH: "UTA", WSH: "WAS" };
 export const abbr = (x) => ESPN_ABBR[x] ?? x;
@@ -144,6 +152,16 @@ export function propRecord(rows) {
   return { std_lines: std.length, games: new Set(std.map((l) => l.date)).size, over, under, by_stat: byStat, engine: { ...rec(picks), standard: rec(picks.filter((p) => p.odds_type === "standard")), tiers } };
 }
 
+// ── schedule load summary ──────────────────────────────────────────────────
+/** Next game's load + how the player has done in each load condition (fantasy per game vs his average). */
+export function scheduleSummary(rows, next) {
+  const avg = mean(rows.map((r) => r.fant));
+  const cond = [["b2b", (r) => r.load?.b2b], ["three_in_four", (r) => r.load?.three_in_four], ["long_travel", (r) => r.load?.miles >= 1000], ["tz_2plus", (r) => r.load && Math.abs(r.load.tz_shift) >= 2], ["road_3plus", (r) => r.load?.road_game_n >= 3]];
+  const by = {};
+  for (const [k, f] of cond) { const g = rows.filter(f); by[k] = { n: g.length, fant: g.length ? r1(mean(g.map((r) => r.fant))) : null, min: g.length ? r1(mean(g.map((r) => r.min))) : null }; }
+  return { next, season_fant: r1(avg), by_condition: by };
+}
+
 // ── archetype / percentiles / splits / anomalies (shared with the report) ──
 const sum = (rs, k) => rs.reduce((s, r) => s + (r[k] ?? 0), 0);
 const wavg = (rs, k) => { const v = rs.filter((r) => r[k] != null); const m = sum(v, "min"); return m ? v.reduce((s, r) => s + r[k] * r.min, 0) / m : NaN; };
@@ -218,7 +236,7 @@ function splitFindings(rows, splits) {
 }
 
 // ── build ──────────────────────────────────────────────────────────────────
-export function buildProfiles({ box, players: plMeta = {}, past = {}, tracker, pregame = [], graded = [], odds = null, now = new Date() }) {
+export function buildProfiles({ box, players: plMeta = {}, past = {}, tracker, pregame = [], graded = [], odds = null, tracking = null, now = new Date() }) {
   const games = [...box.games].sort((a, b) => a.date.localeCompare(b.date));
   const T = tracker.teams, teams = Object.keys(T);
   const rankBy = (f, desc) => Object.fromEntries([...teams].sort((a, b) => (desc ? f(b) - f(a) : f(a) - f(b))).map((t, i) => [t, i + 1]));
@@ -236,8 +254,8 @@ export function buildProfiles({ box, players: plMeta = {}, past = {}, tracker, p
   for (const g of Object.values(odds?.games ?? {})) {
     if (g.home_spread == null || Date.parse(g.start_time) < now.getTime()) continue;
     const h = abbr(g.home), a = abbr(g.away);
-    if (!upcoming.has(h) || g.start_time < upcoming.get(h).start) upcoming.set(h, { spread: g.home_spread, opp: a, start: g.start_time });
-    if (!upcoming.has(a) || g.start_time < upcoming.get(a).start) upcoming.set(a, { spread: -g.home_spread, opp: h, start: g.start_time });
+    if (!upcoming.has(h) || g.start_time < upcoming.get(h).start) upcoming.set(h, { spread: g.home_spread, opp: a, start: g.start_time, home: true, venue: h });
+    if (!upcoming.has(a) || g.start_time < upcoming.get(a).start) upcoming.set(a, { spread: -g.home_spread, opp: h, start: g.start_time, home: false, venue: h });
   }
 
   const teamDates = new Map(), played = new Map(), gameSpread = [];
@@ -245,6 +263,12 @@ export function buildProfiles({ box, players: plMeta = {}, past = {}, tracker, p
     (teamDates.get(t) ?? teamDates.set(t, []).get(t)).push(g.date);
     played.set(`${g.game_id}|${t}`, new Set(g.players.filter((p) => p.team === t && p.min > 0).map((p) => p.id)));
     if (g.teams[t].home) { const s = spread.get(`${g.date}|${t}`); if (s != null) gameSpread.push({ spread: s, margin: g.teams[t].totals.pts - g.teams[g.teams[t].opp].totals.pts }); }
+  }
+  const loads = new Map(); // team → Map(date → load), incl. the next game
+  for (const t of teamDates.keys()) {
+    const gs = games.filter((g) => g.teams[t]).map((g) => ({ date: g.date, home: g.teams[t].home, venue: g.teams[t].home ? t : g.teams[t].opp }));
+    const up = upcoming.get(t);
+    loads.set(t, scheduleLoad(t, gs, up ? { date: etDate(up.start), home: up.home, venue: up.venue } : null));
   }
   const restOf = (t, d) => { const ds = teamDates.get(t), i = ds.indexOf(d); return i > 0 ? Math.round((Date.parse(d) - Date.parse(ds[i - 1])) / 864e5) - 1 : null; };
 
@@ -257,7 +281,7 @@ export function buildProfiles({ box, players: plMeta = {}, past = {}, tracker, p
       fg3m: p.fg3m, fg3a: p.fg3a, ftm: p.ftm, fta: p.fta, pm: p.pm ?? 0, margin: tm.totals.pts - op.totals.pts,
       usg: p.adv?.usg, ast_pct: p.adv?.ast_pct, oreb_pct: p.adv?.oreb_pct, dreb_pct: p.adv?.dreb_pct, tov_ratio: p.adv?.tov_ratio,
       paint: p.misc?.pts_paint ?? null, defl: p.hustle?.deflections ?? null, contests: p.hustle?.contests ?? null,
-      m_fgm: p.matchup?.m_fgm ?? 0, m_fga: p.matchup?.m_fga ?? 0, rest: restOf(p.team, g.date), spread: spread.get(`${g.date}|${p.team}`) ?? null };
+      m_fgm: p.matchup?.m_fgm ?? 0, m_fga: p.matchup?.m_fga ?? 0, rest: restOf(p.team, g.date), load: loads.get(p.team)?.get(g.date) ?? null, spread: spread.get(`${g.date}|${p.team}`) ?? null };
     row.fant = fantasy(row); row.pra = row.pts + row.reb + row.ast;
     if (!P.has(p.id)) P.set(p.id, { id: p.id, name: p.name, rows: [] });
     P.get(p.id).rows.push(row);
@@ -285,6 +309,13 @@ export function buildProfiles({ box, players: plMeta = {}, past = {}, tracker, p
     return [rs[0].date, P.get(id).team === team ? "9999-12-31" : rs.at(-1).date];
   };
 
+  const tp = tracking?.players ?? {};
+  const rosterOf = (t) => new Set(Object.values(tp).filter((q) => q.team === t).map((q) => q.id));
+  const trackingFor = (id, opp) => {
+    const rec = tp[String(id)]; if (!rec || !tracking) return null;
+    return { as_of: tracking.fetched_at, gp: rec.gp, shot: shotProfile(rec, tracking.league), playmaking: playmaking(rec, tracking.league),
+      rebounding: rebounding(rec, tracking.league), court: courtImpact(rec, { oppRoster: opp ? rosterOf(opp) : null }), opp: opp ?? null };
+  };
   const outTeams = {}, outPlayers = {};
   for (const team of [...teams].sort()) {
     if (!teamDates.has(team)) continue;
@@ -313,7 +344,7 @@ export function buildProfiles({ box, players: plMeta = {}, past = {}, tracker, p
     }
 
     outTeams[team] = { record: T[team].record, ortg: r1(T[team].offense.ortg), drtg: r1(T[team].defense.drtg), def_rank: defRank[team], pace: r1(T[team].offense.pace), pace_rank: paceRank[team],
-      offense_tags: T[team].offense_tags ?? [], defense_tags: T[team].defense_tags ?? [], next_game: up,
+      offense_tags: T[team].offense_tags ?? [], defense_tags: T[team].defense_tags ?? [], next_game: up ? { ...up, load: loads.get(team)?.get(etDate(up.start)) ?? null } : null,
       starters: starters.map((p) => p.id), bench: bench.map((p) => p.id), usage_absorption: absorption.sort((a, b) => b.n_without - a.n_without) };
 
     for (const [label, list] of [["starter", starters], ["bench", bench]]) for (const p of list) {
@@ -342,6 +373,9 @@ export function buildProfiles({ box, players: plMeta = {}, past = {}, tracker, p
         ["fav", (r) => r.spread != null && r.spread <= -5, (r) => r.spread != null && r.spread >= 5, "favored by 5+", "underdog by 5+"],
         ["close", (r) => Math.abs(r.margin) <= 8, (r) => Math.abs(r.margin) >= BLOWOUT_MARGIN, "close games (≤8)", `blowouts (${BLOWOUT_MARGIN}+)`],
         ["start", (r) => r.starter, (r) => !r.starter, "starting", "off the bench"],
+        ["3in4", (r) => r.load?.three_in_four, (r) => r.load && !r.load.three_in_four, "3rd game in 4 nights", "otherwise"],
+        ["travel", (r) => r.load?.miles >= 1000, (r) => r.load && r.load.miles < 300, "after 1000+ mi travel", "after <300 mi"],
+        ["tz", (r) => r.load && Math.abs(r.load.tz_shift) >= 2, (r) => r.load && r.load.tz_shift === 0, "2+ time zones moved", "same time zone"],
       ]).slice(0, 4);
 
       const f = rows.map((r) => r.fant), fm = mean(f), fs = sd(f), mm = mean(rows.map((r) => r.min)), anomalies = [];
@@ -392,6 +426,8 @@ export function buildProfiles({ box, players: plMeta = {}, past = {}, tracker, p
         foul_trouble: foulTrouble(rows),
         with_without: ww.slice(0, 6),
         prop_record: propRecord(gradedBy.get(String(p.id)) ?? []),
+        schedule: scheduleSummary(rows, up ? loads.get(team)?.get(etDate(up.start)) ?? null : null),
+        tracking: trackingFor(p.id, up?.opp),
         splits, anomalies: anomalies.slice(0, 4), history, change,
       };
     }
@@ -403,15 +439,43 @@ export function buildProfiles({ box, players: plMeta = {}, past = {}, tracker, p
 // ── markdown report ────────────────────────────────────────────────────────
 const sgn = (x) => (x > 0 ? `+${x}` : `${x}`);
 const ord = (n) => `${n}${[11, 12, 13].includes(n % 100) ? "th" : ({ 1: "st", 2: "nd", 3: "rd" })[n % 10] ?? "th"}`;
+const loadTxt = (l) => [l.rest == null ? "first game" : l.b2b ? "BACK-TO-BACK" : `${l.rest} day${l.rest === 1 ? "" : "s"} rest`, l.three_in_four ? "3rd in 4 nights" : null,
+  l.four_in_six ? "4th in 6" : null, l.miles ? `${l.miles} mi travel` : "no travel", l.tz_shift ? `${l.tz_shift > 0 ? "+" : ""}${l.tz_shift}h time zone` : null, l.road_game_n >= 2 ? `road game #${l.road_game_n}` : null].filter(Boolean).join(", ");
+function scheduleLines(sc) {
+  if (!sc) return [];
+  const lab = { b2b: "back-to-backs", three_in_four: "3-in-4", long_travel: "after 1000+ mi", tz_2plus: "after 2+ time zones", road_3plus: "road game 3+" };
+  const parts = Object.entries(sc.by_condition).filter(([, v]) => v.n >= 2).map(([k, v]) => `${lab[k]} ${v.fant} fantasy / ${v.min} min (${v.n}g)`);
+  return [`- **Schedule load:** ${sc.next ? `next game — ${loadTxt(sc.next)}` : "no upcoming game in the odds file"} · season fantasy ${sc.season_fant}${parts.length ? `; ${parts.join(", ")}` : ""}`];
+}
+const zp = (x) => (x == null ? "—" : `${Math.round(x * 100)}%`);
+function trackingLines(t) {
+  if (!t) return ["- **Tracking:** no stats.nba.com tracking row"];
+  const L = [], sh = t.shot, pm = t.playmaking, rb = t.rebounding, c = t.court;
+  if (sh) {
+    L.push(`- **Shot profile:** ${sh.fga_pg} FGA/g — rim ${zp(sh.share.ra)} (${zp(sh.fg.ra)}), paint ${zp(sh.share.paint)} (${zp(sh.fg.paint)}), mid ${zp(sh.share.mid)} (${zp(sh.fg.mid)}), corner 3 ${zp(sh.corner3_share)}, above-break 3 ${zp(sh.share.atb3)} (${zp(sh.fg.atb3)})` +
+      `${sh.catch_shoot ? ` · catch-and-shoot ${sh.catch_shoot.fga} FGA/g (eFG ${zp(sh.catch_shoot.efg)})` : ""}${sh.pull_up ? `, pull-up ${sh.pull_up.fga} (eFG ${zp(sh.pull_up.efg)})` : ""}${sh.open_share != null ? ` · ${zp(sh.open_share)} of shots open (4+ ft)` : ""}`);
+    L.push(`  - shooting luck: eFG ${zp(sh.efg)} vs ${zp(sh.xefg)} expected from locations${sh.fg3 != null ? `; 3P ${zp(sh.fg3)} vs ${zp(sh.xfg3)} expected from defender distance` : ""}${sh.flags.length ? ` — ⚠ ${sh.flags.join("; ")}` : " — in line with shot quality"}`);
+  }
+  if (pm) L.push(`- **Playmaking volume:** ${pm.touches} touches, ${pm.time_of_poss} min of possession, ${pm.sec_per_touch}s / ${pm.drib_per_touch} dribbles per touch, ${pm.drives} drives (${pm.drive_pts} pts, ${pm.drive_ast} ast) · ${pm.potential_ast} potential ast → ${pm.ast} ast (${zp(pm.conversion)} converted; expected ${pm.x_ast}${pm.ast_luck != null && Math.abs(pm.ast_luck) >= 0.8 ? ` — ${pm.ast_luck > 0 ? "teammates hitting above normal, assists may dip" : "teammates missing, assists should rise"}` : ""})`);
+  if (rb) L.push(`- **Rebound chances:** ${rb.chances} chances/g → ${rb.reb} reb (${zp(rb.conversion)}; expected ${rb.x_reb}), ${zp(rb.contested_share)} contested, ${rb.deferred} deferred to teammates, avg ${rb.avg_dist} ft${rb.reb_luck != null && Math.abs(rb.reb_luck) >= 1 ? ` — ${rb.reb_luck > 0 ? "beating his chance rate" : "under his chance rate"}` : ""}`);
+  if (c) {
+    L.push(`- **On/off:** team net ${c.on?.net ?? "—"} with him (${c.on?.min ?? 0} min) vs ${c.off?.net ?? "—"} without (${c.off?.min ?? 0} min)${c.net_diff != null ? ` → ${c.net_diff > 0 ? "+" : ""}${c.net_diff}` : ""}${c.lineups.length ? ` · top lineups: ${c.lineups.map((l) => `${l.names} ${l.min} min, net ${l.net}`).join(" | ")}` : ""}`);
+    L.push(`- **Matchups:** most guarded by ${c.defenders.map((d) => `${d.name} ${zp(d.share)} of poss (${d.pts} pts, ${d.fgm}/${d.fga})`).join(", ") || "—"}` +
+      `${t.opp ? ` · vs ${t.opp}: ${c.vs_opp.length ? c.vs_opp.map((d) => `${d.name} ${zp(d.share_vs_team)} (${d.gp}g, ${d.pts} pts, ${d.fgm}/${d.fga})`).join(", ") : "no meetings this season"}` : ""}` +
+      `${c.guarded.length ? ` · he guards most: ${c.guarded.map((g) => `${g.name} (${g.pts} pts, ${g.fgm}/${g.fga})`).join(", ")}` : ""}`);
+  }
+  return L;
+}
 export function renderProfiles(a) {
   const L = [`# NBA player profiles`, "",
     `Built ${a.built_at} · box scores through ${a.through} (${a.games} games) · injuries as of ${a.injuries_as_of ?? "—"}.`,
     "Starters = most starts in the team's last 5 games; key bench = top-3 bench minutes (≥5 games, ≥12 mpg). Percentiles vs position group (guard / wing / big, ≥15 mpg, ≥5 games).",
     `Splits shown only when |t| ≥ ${SPLIT_T} and the gap ≥ 20% (10% for minutes). Thousands of splits are tested on ~15-game samples, so many PER-MINUTE splits are chance — minutes-driven ones (blowouts, starting vs bench) are the reliable kind.`,
+    `Tracking (stats.nba.com, season-to-date, not per game): ${Object.values(a.players)[0]?.tracking?.as_of ?? "not loaded"}. Expected eFG = league FG% by shot zone × his zone mix; expected 3P% = league 3P% by closest-defender distance × his 3PA mix; expected assists / rebounds = league conversion of potential assists / rebound chances.`,
     `Blowout model: P(final margin ≥ ${a.blowout_curve.margin}) by |spread| — ${a.blowout_curve.buckets.map((b) => `${b.from}+: ${pc(b.p_blowout)} (${b.n}g)`).join(", ")}; league blowout/close minutes ratio starters ${a.blowout_ratios.starter}, bench ${a.blowout_ratios.bench}.`, ""];
   for (const [team, t] of Object.entries(a.teams)) {
     L.push(`## ${team} (${t.record.w}-${t.record.l}) — ORtg ${t.ortg}, DRtg ${t.drtg} (D #${t.def_rank}), pace ${t.pace} (#${t.pace_rank})`, "");
-    L.push(`Offense: ${t.offense_tags.join(", ") || "—"} · Defense: ${t.defense_tags.join(", ") || "—"}${t.next_game ? ` · Next: vs ${t.next_game.opp}, spread ${sgn(t.next_game.spread)}` : ""}`, "");
+    L.push(`Offense: ${t.offense_tags.join(", ") || "—"} · Defense: ${t.defense_tags.join(", ") || "—"}${t.next_game ? ` · Next: ${t.next_game.home ? "vs" : "@"} ${t.next_game.opp}, spread ${sgn(t.next_game.spread)}${t.next_game.load ? ` · load: ${loadTxt(t.next_game.load)}` : ""}` : ""}`, "");
     const ab = t.usage_absorption.filter((x) => x.top[0]?.d_fga >= 1.5).slice(0, 4);
     if (ab.length) L.push(`Usage when someone sits: ${ab.map((x) => `**${x.out} out** (${x.n_without}g) → ${x.top.filter((g) => g.d_fga >= 1).map((g) => `${g.name} ${sgn(g.d_fga)} FGA / ${sgn(g.d_pts)} pts`).join(", ")}`).join(" · ")}`, "");
     for (const id of [...t.starters, ...t.bench]) {
@@ -428,6 +492,8 @@ export function renderProfiles(a) {
         ...p.with_without.map((w) => `  - without ${w.name} (${w.n_without}g): ${w.stats.pts.without} pts / ${w.stats.reb.without} reb / ${w.stats.ast.without} ast in ${w.stats.min.without} min, usage ${pc(w.stats.usg.without)} — vs ${w.stats.pts.with} / ${w.stats.reb.with} / ${w.stats.ast.with} in ${w.stats.min.with} min, ${pc(w.stats.usg.with)} with him (fantasy ${sgn(w.d_fant)})`),
         `- **Prop record (graded store):** ${pr.std_lines ? `standard PP lines ${pr.over} over / ${pr.under} under of ${pr.std_lines} across ${pr.games} game${pr.games === 1 ? "" : "s"} (lines within a game are correlated) — ${Object.entries(pr.by_stat).filter(([, v]) => v.n >= 2).sort((x, y) => y[1].n - x[1].n).map(([k, v]) => `${k} ${v.over}-${v.under} O-U (avg ${sgn(v.diff)} vs line)`).join(", ")}` : "no graded PP lines"}`,
         `  - engine picks: ${pr.engine.hit}-${pr.engine.miss}${pr.engine.push ? `-${pr.engine.push}` : ""}${pr.engine.hit + pr.engine.miss ? ` (${pc(pr.engine.hit / (pr.engine.hit + pr.engine.miss))})` : ""} · standard ${pr.engine.standard.hit}-${pr.engine.standard.miss} · by tier ${["S", "A", "B"].map((t) => `${t} ${pr.engine.tiers[t].hit}-${pr.engine.tiers[t].miss}`).join(", ")}`,
+        ...scheduleLines(p.schedule),
+        ...trackingLines(p.tracking),
         `- **Trend:** ${p.trend.join("; ") || "steady (L5 ≈ season)"}`,
         `- **Patterns:** ${p.splits.length ? "" : "no split passes the significance bar yet"}`, ...p.splits.map((x) => `  - ${x.text}`),
         `- **Anomalies:** ${p.anomalies.length ? "" : "none (no game beyond ±1.8 SD fantasy)"}`, ...p.anomalies.map((x) => `  - ${x.text}`),
