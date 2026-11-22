@@ -124,7 +124,7 @@ export function propRecord(rows) {
     const o = r.outcome; if (!o || o.actual_value == null) continue;
     const stat = r.prop_type.replace(/\s+(OVER|UNDER)$/, ""), date = etDate(r.game_start_time);
     const lk = `${stat}|${r.line}|${r.odds_type}|${date}`;
-    if (!lineSeen.has(lk)) lineSeen.set(lk, { stat: PROP_LABEL[stat] ?? stat, line: r.line, odds_type: r.odds_type, actual: o.actual_value });
+    if (!lineSeen.has(lk)) lineSeen.set(lk, { stat: PROP_LABEL[stat] ?? stat, line: r.line, odds_type: r.odds_type, actual: o.actual_value, date });
     if (r.verdict && r.verdict !== "SKIP" && !r.pre_filtered && r.tier) {
       const pk = `${stat}|${r.line}|${r.odds_type}|${r.direction}|${date}`;
       if (!pickSeen.has(pk) || r.source !== "build-slate") pickSeen.set(pk, { tier: r.tier, odds_type: r.odds_type, res: o.hit_or_miss });
@@ -141,7 +141,7 @@ export function propRecord(rows) {
   const picks = [...pickSeen.values()], rec = (ps) => ({ hit: ps.filter((p) => p.res === "hit").length, miss: ps.filter((p) => p.res === "miss").length, push: ps.filter((p) => p.res === "push").length });
   const tiers = {}; for (const t of ["S", "A", "B"]) tiers[t] = rec(picks.filter((p) => p.tier === t));
   const over = std.filter((l) => l.actual > l.line).length, under = std.filter((l) => l.actual < l.line).length;
-  return { std_lines: std.length, over, under, by_stat: byStat, engine: { ...rec(picks), standard: rec(picks.filter((p) => p.odds_type === "standard")), tiers } };
+  return { std_lines: std.length, games: new Set(std.map((l) => l.date)).size, over, under, by_stat: byStat, engine: { ...rec(picks), standard: rec(picks.filter((p) => p.odds_type === "standard")), tiers } };
 }
 
 // ── archetype / percentiles / splits / anomalies (shared with the report) ──
@@ -426,7 +426,7 @@ export function renderProfiles(a) {
         `- **Foul trouble:** ${ft.trouble_games}/${ft.games} games with ${FOUL_TROUBLE_PF}+ PF (${pc(ft.rate)})${ft.fouled_out ? `, fouled out ${ft.fouled_out}×` : ""}, ${ft.pf_per36} PF/36${ft.min_in_trouble != null ? ` — ${ft.min_in_trouble} min in those games vs ${ft.min_otherwise}` : ""}`,
         `- **With / without teammates:** ${p.with_without.length ? "" : "no teammate has missed 2+ of his games"}`,
         ...p.with_without.map((w) => `  - without ${w.name} (${w.n_without}g): ${w.stats.pts.without} pts / ${w.stats.reb.without} reb / ${w.stats.ast.without} ast in ${w.stats.min.without} min, usage ${pc(w.stats.usg.without)} — vs ${w.stats.pts.with} / ${w.stats.reb.with} / ${w.stats.ast.with} in ${w.stats.min.with} min, ${pc(w.stats.usg.with)} with him (fantasy ${sgn(w.d_fant)})`),
-        `- **Prop record (graded store):** ${pr.std_lines ? `standard PP lines ${pr.over} over / ${pr.under} under of ${pr.std_lines} — ${Object.entries(pr.by_stat).filter(([, v]) => v.n >= 2).sort((x, y) => y[1].n - x[1].n).map(([k, v]) => `${k} ${v.over}-${v.under} O-U (avg ${sgn(v.diff)} vs line)`).join(", ")}` : "no graded PP lines"}`,
+        `- **Prop record (graded store):** ${pr.std_lines ? `standard PP lines ${pr.over} over / ${pr.under} under of ${pr.std_lines} across ${pr.games} game${pr.games === 1 ? "" : "s"} (lines within a game are correlated) — ${Object.entries(pr.by_stat).filter(([, v]) => v.n >= 2).sort((x, y) => y[1].n - x[1].n).map(([k, v]) => `${k} ${v.over}-${v.under} O-U (avg ${sgn(v.diff)} vs line)`).join(", ")}` : "no graded PP lines"}`,
         `  - engine picks: ${pr.engine.hit}-${pr.engine.miss}${pr.engine.push ? `-${pr.engine.push}` : ""}${pr.engine.hit + pr.engine.miss ? ` (${pc(pr.engine.hit / (pr.engine.hit + pr.engine.miss))})` : ""} · standard ${pr.engine.standard.hit}-${pr.engine.standard.miss} · by tier ${["S", "A", "B"].map((t) => `${t} ${pr.engine.tiers[t].hit}-${pr.engine.tiers[t].miss}`).join(", ")}`,
         `- **Trend:** ${p.trend.join("; ") || "steady (L5 ≈ season)"}`,
         `- **Patterns:** ${p.splits.length ? "" : "no split passes the significance bar yet"}`, ...p.splits.map((x) => `  - ${x.text}`),

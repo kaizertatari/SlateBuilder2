@@ -41,7 +41,7 @@ ok(withWithout(prow, [{ id: 7, name: "Mate", window: ["2026-10-01", "2026-10-03"
 // prop record — dedupe both directions of one line, engine record per pick
 const g = (prop, dir, line, actual, verdict, tier, res, odds = "standard") => ({ league: "NBA", nba_id: 1, prop_type: `${prop} ${dir}`, direction: dir, line, odds_type: odds, game_start_time: "2026-11-01T19:00:00-04:00", verdict, tier, outcome: { actual_value: actual, hit_or_miss: res } });
 const rec = propRecord([g("Points", "OVER", 20.5, 25, "OVER", "A", "hit"), g("Points", "UNDER", 20.5, 25, "SKIP", "SKIP", "miss"), g("Rebounds", "UNDER", 8.5, 6, "UNDER", "B", "hit"), g("Assists", "OVER", 3.5, 2, "OVER", "S", "miss", "goblin")]);
-ok(rec.std_lines === 2 && rec.over === 1 && rec.under === 1, `std lines deduped ${JSON.stringify(rec)}`);
+ok(rec.std_lines === 2 && rec.games === 1 && rec.over === 1 && rec.under === 1, `std lines deduped ${JSON.stringify(rec)}`);
 ok(rec.engine.hit === 2 && rec.engine.miss === 1 && rec.engine.standard.hit === 2 && rec.engine.tiers.S.miss === 1, "engine record by tier / standard");
 ok(rec.by_stat.Points.diff === 4.5, "avg actual − line");
 
