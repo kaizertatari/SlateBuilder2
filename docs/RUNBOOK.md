@@ -538,6 +538,33 @@ stat; engine picks W-L by tier), trend (L5 vs season), splits (|t| ≥ 2 —
 per-minute splits on ~15 games are often chance; minutes-driven ones are
 reliable), anomaly games (±1.8 SD fantasy, with likely cause) and history.
 
+Schedule load (`api/_lib/basketball/arenas.js`, no new data): per team game —
+rest days, back-to-back, 3rd game in 4 nights, 4th in 6, games in the last 7,
+miles travelled from the previous game's arena (great-circle between home
+arenas; neutral-site games count as the home team's arena), time-zone shift,
+n-th straight road game. Shown for the next game (from `data/odds.json`) plus
+the player's fantasy/minutes in each condition, and fed into the splits.
+
+Tracking (`scripts/refresh-nba-tracking.mjs` →
+`data/basketball/tracking/nba-<season>.json` + one compact line per day in
+`nba-<season>-history.jsonl`; `npm run refresh-nba-tracking`; runs in the
+daily task right before the profiles, needs stats.nba.com = home IP, ~1 min,
+~40 requests). Feeds: `leaguedashptstats` (Possessions, Drives, Passing,
+Rebounding, CatchShoot, PullUpShot), `leaguedashplayershotlocations` (By
+Zone), `leaguedashplayerptshot` × 4 closest-defender ranges,
+`teamplayeronoffdetails` × 30 teams, `leaguedashlineups` (5-man, ≥10 min
+kept), `leagueseasonmatchups` (whole league, one call). Season-to-date
+aggregates, not per game. Sanity gate (exit 1, previous store kept): ≥300
+players with touches, on/off for 30 teams, matchups ≥300 players, lineups
+≥100 players, all six zone rates. Derived in the profile: shot profile (zone
+mix + FG%, catch-and-shoot vs pull-up, open-shot share) and shooting luck
+(eFG vs league zone FG% × his zone mix; 3P% vs league 3P% by defender
+distance × his 3PA mix; flagged at ≥5 pts with ≥80 FGA / ≥40 3PA), playmaking
+volume (touches, time of possession, drives, potential assists → expected
+assists at the league conversion), rebound chances (conversion, contested
+share, deferrals → expected rebounds), on/off net + top lineups, primary
+defenders (season and vs the next opponent's roster) and whom he guards.
+
 ## Refresh EPL data (Premier League model, this season)
 
 `npm run refresh-epl-data` — after each matchweek (and before any EPL

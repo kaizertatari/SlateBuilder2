@@ -43,8 +43,12 @@ REM no-game day fetches nothing. Never touches rc. Output -> logs\nba-tracker.lo
 echo === %date% %time% start === >> "logs\nba-tracker.log"
 "C:\Program Files\nodejs\node.exe" scripts\refresh-nba-boxscores.mjs >> "logs\nba-tracker.log" 2>&1
 "C:\Program Files\nodejs\node.exe" scripts\build-nba-team-tracker.mjs >> "logs\nba-tracker.log" 2>&1
+REM stats.nba.com player tracking (touches, potential ast, rebound chances,
+REM shot zones, closest defender, on/off, lineups, matchups) -> data\basketball\tracking\.
+REM On failure the previous store is kept and the profiles use it.
+"C:\Program Files\nodejs\node.exe" scripts\refresh-nba-tracking.mjs >> "logs\nba-tracker.log" 2>&1
 REM NBA player profiles (starters + key bench per team) from the box scores
-REM above + graded store -> data\nba-player-profiles.json +
+REM above + tracking + graded store -> data\nba-player-profiles.json +
 REM logs\nba-player-profiles-latest.md. No network; never touches rc.
 "C:\Program Files\nodejs\node.exe" scripts\build-nba-player-profiles.mjs >> "logs\nba-tracker.log" 2>&1
 echo === %date% %time% end === >> "logs\nba-tracker.log"
