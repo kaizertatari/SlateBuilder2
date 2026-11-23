@@ -33,11 +33,20 @@ const pregame = exists(pregamePath) ? fs.readFileSync(path.join(ROOT, pregamePat
 const past = {};
 for (const k of [1, 2]) { const s = prevSeason(SEASON, k), p = `data/basketball/nba-${s}.json`; if (exists(p)) past[s] = readJson(p); }
 const odds = exists("data/odds.json") ? readJson("data/odds.json") : null;
+// Upcoming matchups from the PrizePicks board — disambiguates the odds feed's "LA" (Lakers and Clippers).
+const matchups = new Map();
+if (exists("data/prizepicks-lines.json")) {
+  const etDate = (s) => new Date(s).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+  for (const ps of Object.values(readJson("data/prizepicks-lines.json").by_player ?? {})) for (const p of ps) {
+    if ((p.league ?? "NBA") !== "NBA" || !p.start_time || !p.player_team || !p.opponent) continue;
+    matchups.set(`${etDate(p.start_time)}|${p.player_team}`, p.opponent);
+  }
+}
 const graded = readGraded({ league: "NBA" });
 const trackPath = `data/basketball/tracking/nba-${SEASON}.json`;
 const tracking = exists(trackPath) ? readJson(trackPath) : null;
 
-const artifact = buildProfiles({ box: { games: Object.values(box.games) }, players: gl.players, past, tracker, pregame, graded, odds, tracking });
+const artifact = buildProfiles({ box: { games: Object.values(box.games) }, players: gl.players, past, tracker, pregame, graded, odds, tracking, matchups });
 fs.writeFileSync(path.join(ROOT, "data", "nba-player-profiles.json"), JSON.stringify(artifact));
 fs.mkdirSync(path.join(ROOT, "logs"), { recursive: true });
 fs.writeFileSync(path.join(ROOT, "logs", "nba-player-profiles-latest.md"), renderProfiles(artifact));

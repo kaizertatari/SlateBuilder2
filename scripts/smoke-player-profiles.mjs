@@ -1,10 +1,17 @@
 // Smoke: NBA player profiles — consistency, blowout model, foul trouble, with/without, prop record, end-to-end build.
-import { quantile, consistency, fitBlowoutCurve, pBlowout, blowoutRisk, foulTrouble, withWithout, propRecord, buildProfiles, renderProfiles, BLOWOUT_MARGIN }
+import { resolveTeam, quantile, consistency, fitBlowoutCurve, pBlowout, blowoutRisk, foulTrouble, withWithout, propRecord, buildProfiles, renderProfiles, BLOWOUT_MARGIN }
   from "../api/_lib/basketball/player-profiles.js";
 
 let pass = 0, fail = 0;
 const ok = (cond, msg) => { if (cond) pass++; else { fail++; console.log(`  FAIL ${msg}`); } };
 const near = (a, b, eps = 1e-6) => Math.abs(a - b) <= eps;
+
+// odds-feed team codes ("LA" = both LA teams)
+const gLA = [{ date: "2026-11-01", teams: { LAC: {}, HOU: {} } }];
+ok(resolveTeam("PHO", "LA", "2026-11-01") === "PHX" && resolveTeam("NY", "GS", "x") === "NYK", "short codes mapped");
+ok(resolveTeam("LA", "HOU", "2026-11-01", { games: gLA }) === "LAC", "LA resolved from the box score");
+ok(resolveTeam("LA", "HOU", "2026-11-23", { matchups: new Map([["2026-11-23|HOU", "LAC"]]) }) === "LAC", "LA resolved from upcoming matchups");
+ok(resolveTeam("LA", "HOU", "2026-11-24") === null, "unresolvable LA → null");
 
 // quantile / consistency
 ok(near(quantile([1, 2, 3, 4, 5], 0.5), 3), "median of 1..5 = 3");
