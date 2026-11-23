@@ -25,7 +25,8 @@
 import { scheduleLoad } from "./arenas.js";
 import { shotProfile, playmaking, rebounding, courtImpact } from "./nba-tracking.js";
 
-const ESPN_ABBR = { NY: "NYK", GS: "GSW", SA: "SAS", NO: "NOP", UTAH: "UTA", WSH: "WAS" };
+// DraftKings/ESPN game keys use short forms; "LA" is BOTH Los Angeles teams (resolved per game below).
+const ESPN_ABBR = { NY: "NYK", GS: "GSW", SA: "SAS", NO: "NOP", UTAH: "UTA", WSH: "WAS", PHO: "PHX" };
 export const abbr = (x) => ESPN_ABBR[x] ?? x;
 const norm = (s) => String(s).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\b(jr|sr|ii|iii|iv)\b\.?/g, "").replace(/[^a-z]/g, "");
 const etDate = (s) => new Date(s).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
@@ -236,8 +237,24 @@ function splitFindings(rows, splits) {
 }
 
 // ── build ──────────────────────────────────────────────────────────────────
-export function buildProfiles({ box, players: plMeta = {}, past = {}, tracker, pregame = [], graded = [], odds = null, tracking = null, now = new Date() }) {
+/**
+ * Resolve an odds-feed team code on a date. "LA" → whichever of LAL / LAC met `otherRaw` that day in the box
+ * scores (past games) or in `matchups` (`${date}|${team}` → opponent, e.g. from the PrizePicks board) for
+ * upcoming games; null when it can't be told apart.
+ */
+export function resolveTeam(raw, otherRaw, date, { games = [], matchups = new Map() } = {}) {
+  if (raw !== "LA") return abbr(raw);
+  const other = otherRaw === "LA" ? null : abbr(otherRaw);
+  if (!other) return null;
+  const g = games.find((x) => x.date === date && x.teams[other] && (x.teams.LAL || x.teams.LAC));
+  if (g) return g.teams.LAL ? "LAL" : "LAC";
+  const m = matchups.get(`${date}|${other}`);
+  return m === "LAL" || m === "LAC" ? m : null;
+}
+
+export function buildProfiles({ box, players: plMeta = {}, past = {}, tracker, pregame = [], graded = [], odds = null, tracking = null, matchups = new Map(), now = new Date() }) {
   const games = [...box.games].sort((a, b) => a.date.localeCompare(b.date));
+  const res = (raw, other, date) => resolveTeam(raw, other, date, { games, matchups });
   const T = tracker.teams, teams = Object.keys(T);
   const rankBy = (f, desc) => Object.fromEntries([...teams].sort((a, b) => (desc ? f(b) - f(a) : f(a) - f(b))).map((t, i) => [t, i + 1]));
   const defRank = rankBy((t) => T[t].defense.drtg, false), paceRank = rankBy((t) => T[t].offense.pace, true);
@@ -245,15 +262,17 @@ export function buildProfiles({ box, players: plMeta = {}, past = {}, tracker, p
   const spread = new Map();
   for (const snap of pregame) for (const g of snap.games ?? []) {
     if (g.home_spread == null) continue;
-    const d = etDate(g.start_time);
-    spread.set(`${d}|${abbr(g.home)}`, g.home_spread); spread.set(`${d}|${abbr(g.away)}`, -g.home_spread);
+    const d = etDate(g.start_time), h = res(g.home, g.away, d), a = res(g.away, g.home, d);
+    if (h) spread.set(`${d}|${h}`, g.home_spread);
+    if (a) spread.set(`${d}|${a}`, -g.home_spread);
   }
   const injNow = new Map();
   for (const t of pregame.at(-1)?.injuries ?? []) for (const i of t.injuries ?? []) injNow.set(norm(i.player), { status: i.status, detail: i.detail ? i.detail.split(/(?<=\.)\s/)[0] : "" });
   const upcoming = new Map(); // team → { spread, opp, start }
   for (const g of Object.values(odds?.games ?? {})) {
     if (g.home_spread == null || Date.parse(g.start_time) < now.getTime()) continue;
-    const h = abbr(g.home), a = abbr(g.away);
+    const d = etDate(g.start_time), h = res(g.home, g.away, d), a = res(g.away, g.home, d);
+    if (!h || !a) continue;
     if (!upcoming.has(h) || g.start_time < upcoming.get(h).start) upcoming.set(h, { spread: g.home_spread, opp: a, start: g.start_time, home: true, venue: h });
     if (!upcoming.has(a) || g.start_time < upcoming.get(a).start) upcoming.set(a, { spread: -g.home_spread, opp: h, start: g.start_time, home: false, venue: h });
   }
