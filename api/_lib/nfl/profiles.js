@@ -210,12 +210,14 @@ export function buildNflProfiles({ rows, games, players, injuries = [], graded =
     const usage = { snap_pct: r1(mean(snap)), snap_pct_l3: r1(mean(snap.slice(-TREND_N))), target_share: r1(mean(ts)), target_share_l3: r1(mean(ts.slice(-TREND_N))) };
     const keyFns = Object.fromEntries([...KEY_STATS[pos], "snap_pct"].map((s) => [s, STAT[s]]));
 
-    // with/without each core teammate (skill positions, ≥ CORE_SNAP avg snaps when playing)
-    const ww = [];
+    // with/without each core teammate: skill position, ≥ CORE_SNAP avg snaps when playing, and
+    // played ≥ half the team's games (spot-start backups are noise) unless on this week's report
+    const ww = [], teamN = (teamGames.get(team) ?? []).length;
     for (const [tid, twk] of byPlayer) {
       if (tid === id || !SKILL.has(posOf(tid)) || posOf(tid) === "K") continue;
       const trows = [...twk.values()].filter((r) => r.team === team);
       if (!trows.length || mean(trows.map((r) => z(r, "off_pct"))) < CORE_SNAP) continue;
+      if (trows.length < teamN / 2 && !injById.has(tid)) continue;
       const withG = [], withoutG = [];
       for (const g of tg) (twk.get(g.week)?.team === team ? withG : withoutG).push(myRows.get(g.week));
       if (!withG.length || !withoutG.length) continue;
