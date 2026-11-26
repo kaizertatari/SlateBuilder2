@@ -9,13 +9,16 @@ export const ALL_ODDS_TYPES = ["goblin", "standard", "demon"];
 
 /**
  * OVER selection (canonical order):
- *   1. Lowest-line goblin (easier OVER, discount payout)
+ *   1. EVERY goblin line, lowest first (easier OVER, discount payout —
+ *      PrizePicks often posts 2–4 goblin rungs per stat; each pays
+ *      differently, so each is priced)
  *   2. Standard (regular price)
  *   3. Lowest-line demon (harder OVER, boosted payout — usually
  *      pre-filter SKIPs but worth evaluating when math allows)
  *
  * UNDER selection:
- *   1. Lowest-line goblin
+ *   1. Lowest-line goblin only (goblins are more-only on PrizePicks; the
+ *      UNDER read is kept for continuity, not multiplied per rung)
  *   2. Standard
  *   Demons are intentionally excluded on UNDER — a demon's higher line
  *   makes the UNDER trivially easier, which would generate inflated
@@ -52,7 +55,12 @@ export function selectLinesForStat(props, direction = "OVER", oddsTypes = null) 
   };
   // Canonical order keeps output stable across callers.
   for (const t of ALL_ODDS_TYPES) {
-    if (requested.has(t)) tryAdd(lowestByType(t));
+    if (!requested.has(t)) continue;
+    if (t === "goblin" && direction === "OVER") {
+      for (const g of props.filter((p) => p.odds_type === "goblin").sort((a, b) => a.line - b.line)) tryAdd(g);
+    } else {
+      tryAdd(lowestByType(t));
+    }
   }
   if (chosen.length === 0) {
     const fallback = props
