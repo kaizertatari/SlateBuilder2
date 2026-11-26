@@ -5,6 +5,8 @@ REM   1. refresh-nfl-data       nflverse stats / schedule / snaps / injuries
 REM                             (nflverse rebuilds nightly)
 REM   2. build-nfl-model        refit data\nfl-model.json (+ schedule, injury
 REM                             report); --push updates the deployed app's copy
+REM   2b. build-nfl-profiles    team tracker + player profiles -> data\nfl-profiles.json
+REM                             + logs\nfl-profiles-latest.md (no network; read by no rule)
 REM   3. scrape-nfl-odds        DK/FD props (+ Blob)
 REM   4. sweep-nfl-board        log the whole upcoming board = the OPENING
 REM                             prices the grader's CLV compares against
@@ -25,6 +27,8 @@ echo === %date% %time% start === >> "%LOG%"
 echo --- refresh-nfl-data exit=%ERRORLEVEL% >> "%LOG%"
 "%NODE%" scripts\build-nfl-model.mjs --push >> "%LOG%" 2>&1
 echo --- build-nfl-model exit=%ERRORLEVEL% >> "%LOG%"
+"%NODE%" scripts\build-nfl-profiles.mjs >> "%LOG%" 2>&1
+echo --- build-nfl-profiles exit=%ERRORLEVEL% >> "%LOG%"
 "%NODE%" scripts\scrape-nfl-odds.mjs --push >> "%LOG%" 2>&1
 echo --- scrape-nfl-odds exit=%ERRORLEVEL% >> "%LOG%"
 "%NODE%" scripts\sweep-nfl-board.mjs >> "%LOG%" 2>&1
