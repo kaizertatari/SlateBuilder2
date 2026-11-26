@@ -421,8 +421,10 @@ header("12. selectLinesForStat: direction-aware selection (demons OVER-only)");
     { line: 27.5, odds_type: "standard" },
   ];
   const r5 = selectLinesForStat(multiGoblin);
-  const goblinPicked = r5.find((p) => p.odds_type === "goblin");
-  check("lowest goblin wins when multiple present", goblinPicked?.line === 24.5);
+  const goblinsPicked = r5.filter((p) => p.odds_type === "goblin").map((p) => p.line);
+  check("OVER: every goblin line analyzed, lowest first", goblinsPicked.join() === "24.5,26.5");
+  const r5u = selectLinesForStat(multiGoblin, "UNDER").filter((p) => p.odds_type === "goblin");
+  check("UNDER: only the lowest goblin", r5u.length === 1 && r5u[0].line === 24.5);
 
   // f) Goblin and standard at same numeric line → dedupe (return one).
   const sameLine = [
