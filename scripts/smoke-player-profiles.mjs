@@ -86,5 +86,15 @@ ok(renderProfiles(art2).includes("Playmaking volume") && renderProfiles(art2).in
 const md = renderProfiles(art);
 ok(md.includes("### AAA0 — Starter") && md.includes("Blowout risk") && md.includes("Prop record"), "report renders");
 
+// multi-season signals attached by player id; absent → "not computed"
+const finding = { level: "strong", signal: "mate1_out", label: "#1 teammate out", kind: "bin", stat: "pts", effect: 6.5, t: 5.1, n: 20,
+  seasons: [{ season: "2025-26", effect: 6.1, n: 12 }, { season: "2026-27", effect: 7, n: 8 }], mates: [{ season: "2025-26", name: "Star A" }, { season: "2026-27", name: "Star B" }] };
+const art3 = buildProfiles({ box, players: {}, tracker: { teams: { AAA: team(100, 110), BBB: team(98, 114) } }, pregame: [], graded: [],
+  signals: { seasons: ["2025-26", "2026-27"], players: { "100": { games: 90, per_season: { "2025-26": 70, "2026-27": 20 }, findings: [finding] }, "101": { games: 80, per_season: {}, findings: [] } } } });
+ok(art3.players[100].signals?.findings.length === 1 && art3.players[102].signals === null, "signals attached by id");
+const md3 = renderProfiles(art3);
+ok(md3.includes("Signals (multi-season, 90 g)") && md3.includes("STRONG · #1 teammate out (Star B '26-27; Star A '25-26) — 20 games without him: +6.5 PTS"), "signal finding renders");
+ok(md3.includes("no lead beats his shuffled bar") && md3.includes("Signals (multi-season):** not computed"), "empty + missing signals render");
+
 console.log(`smoke-player-profiles: ${pass} pass, ${fail} fail`);
 if (fail) process.exit(1);
