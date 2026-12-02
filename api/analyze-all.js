@@ -446,6 +446,7 @@ async function handlePost(req, reqId) {
         statType: task.statType,
         direction: task.direction,
         line: task.line,
+        oddsType: task.oddsType,
       });
 
       const tierKey = tierCounts[verified.tier] !== undefined ? verified.tier : "UNKNOWN";

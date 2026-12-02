@@ -28,6 +28,7 @@ import * as ruleProvenance from "./rules/rule-provenance.js";
 import * as ruleUnderMechanism from "./rules/rule-under-mechanism.js";
 import * as ruleMarketEdge from "./rules/rule-market-edge.js";
 import * as ruleGameScript from "./rules/rule-game-script.js";
+import { lineTypeGate } from "./rules/line-type-gates.js";
 import * as ruleProjection from "./rules/rule-projection.js";
 import * as ruleRest from "./rules/rule-rest.js";
 import * as ruleUsageShift from "./rules/rule-usage-shift.js";
@@ -91,6 +92,8 @@ const RULES_PRE_S = [
  * @param {string} args.statType
  * @param {"OVER"|"UNDER"} args.direction
  * @param {number} args.line
+ * @param {"goblin"|"standard"|"demon"} [args.oddsType] - enables the line-type
+ *   gates (rules/line-type-gates.js); omitted → no gate
  * @returns {{
  *   verdict: "OVER" | "UNDER" | "SKIP",
  *   tier: "S" | "A" | "B" | "SKIP",
@@ -100,7 +103,7 @@ const RULES_PRE_S = [
  *   rules_fired: string[],
  * }}
  */
-export function applyEngine({ groundTruth, statType, direction, line }) {
+export function applyEngine({ groundTruth, statType, direction, line, oddsType }) {
   const scale = scaleFor(groundTruth);
   const weights = RULE_WEIGHTS;
   const ctx = { groundTruth, statType, direction, line, scale, weights };
@@ -227,6 +230,16 @@ export function applyEngine({ groundTruth, statType, direction, line }) {
     if (edge < minEdge) {
       hardSkip = true;
       flags.push(`⚠️ 5b/5h suppressor + thin edge (${edge.toFixed(1)} < ${minEdge.toFixed(1)}) — SKIP`);
+    }
+  }
+
+  // Line-type gates — odds-type-specific hard SKIPs (goblin UNDER, standard
+  // 5h / PR OVER / OVER into a game-script headwind). See line-type-gates.js.
+  if (!hardSkip) {
+    const gate = lineTypeGate({ oddsType, direction, statType, rulesFired, flags });
+    if (gate) {
+      hardSkip = true;
+      flags.push(gate);
     }
   }
 
