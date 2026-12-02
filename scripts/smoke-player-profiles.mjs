@@ -1,5 +1,5 @@
 // Smoke: NBA player profiles — consistency, blowout model, foul trouble, with/without, prop record, end-to-end build.
-import { resolveTeam, quantile, consistency, fitBlowoutCurve, pBlowout, blowoutRisk, foulTrouble, withWithout, propRecord, buildProfiles, renderProfiles, BLOWOUT_MARGIN }
+import { resolveTeam, quantile, consistency, fitBlowoutCurve, pBlowout, blowoutRisk, foulTrouble, withWithout, roleChange, propRecord, buildProfiles, renderProfiles, BLOWOUT_MARGIN }
   from "../api/_lib/basketball/player-profiles.js";
 
 let pass = 0, fail = 0;
@@ -83,6 +83,23 @@ const t100 = art2.players[100].tracking;
 ok(t100?.playmaking.x_ast === 3 && t100.rebounding.x_reb === 4.5 && t100.opp === "BBB", "tracking attached with next opponent");
 ok(art2.teams.AAA.next_game?.load?.next === true && art2.players[100].schedule.next?.next === true, "next-game schedule load attached");
 ok(renderProfiles(art2).includes("Playmaking volume") && renderProfiles(art2).includes("Schedule load"), "tracking + schedule render");
+// role change: fresh absence, returning teammate, minutes surge, bench beneficiary
+{
+  const tg = [...Array(10)].map((_, i) => `g${i}`);
+  const mk = (ids, min) => ids.map((gid, i) => ({ game_id: gid, date: `2026-11-${String(10 + tg.indexOf(gid)).padStart(2, "0")}`, min: typeof min === "function" ? min(i) : min, pts: 10, reb: 4, ast: 2, fga: 8, fant: 20 }));
+  const self = mk(tg, (i) => (i >= 7 ? 24 : 15)); // surge: last 3 at 24 vs ~17.7 avg
+  const starter = { id: 2, name: "Ann Starter", group: "guard", rows: mk(tg.slice(0, 9), 32) }; // played g0..g8 → out tonight
+  const back = { id: 3, name: "Bo Returner", group: "guard", rows: mk(tg.slice(0, 4), 30) }; // missed g4..g9 → returning
+  const played = new Map([[2, new Set(tg.slice(0, 9))], [3, new Set(tg.slice(0, 4))]]);
+  const rc = roleChange({ rows: self, teamGames: tg, group: "guard", mates: [starter, back], playedIn: (gid, id) => played.get(id)?.has(gid) ?? false,
+    statusOf: (n) => (n === "Ann Starter" ? "Out" : null) });
+  ok(rc.vacated.length === 1 && rc.vacated[0].name === "Ann Starter" && rc.vacated[0].same_group, `fresh same-group absence (${JSON.stringify(rc.vacated)})`);
+  ok(rc.returning.length === 1 && rc.returning[0].missed === 6 && rc.returning[0].status === "not on report" && rc.returning[0].n_with === 4, `returning teammate (${JSON.stringify(rc.returning)})`);
+  ok(rc.minutes.trend === "up" && rc.minutes.delta > 5, `minutes surge flagged (${JSON.stringify(rc.minutes)})`);
+  ok(rc.bench_beneficiary === true && rc.summary.length === 4, "bench beneficiary + summary lines");
+  const rc2 = roleChange({ rows: mk(tg, 30), teamGames: tg, group: "big", mates: [starter], playedIn: (gid, id) => played.get(id)?.has(gid) ?? false, statusOf: () => "Questionable" });
+  ok(!rc2.vacated.length && !rc2.returning.length && !rc2.minutes.trend && !rc2.bench_beneficiary, "questionable teammate + steady minutes → no role change");
+}
 const md = renderProfiles(art);
 ok(md.includes("### AAA0 — Starter") && md.includes("Blowout risk") && md.includes("Prop record"), "report renders");
 

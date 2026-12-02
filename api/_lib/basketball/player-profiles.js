@@ -124,6 +124,45 @@ export function withWithout(rows, mates, playedIn) {
   return out.sort((a, b) => Math.abs(b.d_fant) - Math.abs(a.d_fant));
 }
 
+// ── role change ────────────────────────────────────────────────────────────
+// Backtest 2026-12-02 (scripts/_tmp-std-filters.mjs, 27 slates, every board line):
+//  - bench player (< 20 mpg) with a FRESH rotation absence: goblin OVERs 77.6% vs 70.9% base (both halves);
+//    same-group absence + < 24 mpg → 53% of them play 5+ more minutes (21% base)
+//  - right after a minutes surge (L3 ≥ +5 mpg) OVERs do WORSE (goblin 66.7%, std 46.9%) — lines catch up
+//  - a rotation teammate RETURNING did not hurt consistency ★ goblins (40-4) — shown as information only
+export const ROLE_MIN_SHIFT = 5, ROLE_MATE_MPG = 20, ROLE_RETURN_MISSED = 3;
+const ROLE_STATS = ["min", "pts", "reb", "ast", "fga", "fant"];
+/**
+ * rows: player's rows on this team (date order). teamGames: this team's game_ids (date order).
+ * mates: [{ id, name, group, rows }] rotation teammates (their rows on this team). statusOf(name) → report status or null.
+ * playedIn(game_id, id) → bool.
+ */
+export function roleChange({ rows, teamGames, mates, group, statusOf, playedIn }) {
+  const mpg = mean(rows.map((r) => r.min)), l3 = mean(rows.slice(-3).map((r) => r.min));
+  const delta = rows.length >= 6 ? l3 - mpg : NaN;
+  const out = { minutes: { mpg: r1(mpg), l3: r1(l3), delta: r1(delta), trend: Math.abs(delta) >= ROLE_MIN_SHIFT ? (delta > 0 ? "up" : "down") : null },
+    vacated: [], returning: [], bench_beneficiary: false, summary: [] };
+  const last3 = teamGames.slice(-3), avgs = (rs) => Object.fromEntries(ROLE_STATS.map((k) => [k, r1(mean(rs.map((r) => r[k] ?? 0)))]));
+  for (const m of mates) {
+    const mm = mean(m.rows.map((r) => r.min)); if (m.rows.length < 3 || !(mm >= ROLE_MATE_MPG)) continue;
+    const status = statusOf(m.name), outTonight = /out|doubt/i.test(status ?? "");
+    if (outTonight && last3.filter((gid) => playedIn(gid, m.id)).length >= 2) out.vacated.push({ id: m.id, name: m.name, mpg: r1(mm), status, same_group: m.group === group });
+    let missed = 0; for (let i = teamGames.length - 1; i >= 0 && !playedIn(teamGames[i], m.id); i--) missed++;
+    if (!outTonight && missed >= ROLE_RETURN_MISSED) {
+      const first = m.rows[0].date, w = rows.filter((r) => playedIn(r.game_id, m.id)), wo = rows.filter((r) => r.date >= first && !playedIn(r.game_id, m.id));
+      out.returning.push({ id: m.id, name: m.name, mpg: r1(mm), missed, status: status ?? "not on report", same_group: m.group === group,
+        n_with: w.length, n_without: wo.length, with: w.length ? avgs(w) : null, without: wo.length ? avgs(wo) : null });
+    }
+  }
+  out.bench_beneficiary = out.vacated.length > 0 && mpg < 20;
+  const last = (n) => n.split(" ").slice(-1)[0];
+  if (out.minutes.trend) out.summary.push(`minutes ${out.minutes.trend} ${out.minutes.delta > 0 ? "+" : ""}${out.minutes.delta} (L3 ${out.minutes.l3} vs ${out.minutes.mpg})`);
+  for (const v of out.vacated) out.summary.push(`${last(v.name)} out (${v.mpg} mpg${v.same_group ? ", same position" : ""}) — fresh absence`);
+  for (const r of out.returning) out.summary.push(`${last(r.name)} back? missed ${r.missed} straight (${r.status})${r.with ? ` — with him ${r.with.min} min / ${r.with.pts} pts / ${r.with.fga} FGA (${r.n_with}g) vs ${r.without?.min ?? "—"} / ${r.without?.pts ?? "—"} / ${r.without?.fga ?? "—"} without (${r.n_without}g)` : " — never played with him"}`);
+  if (out.bench_beneficiary) out.summary.push("bench player with a fresh rotation absence (goblin OVERs 77.6% vs 70.9% base)");
+  return out;
+}
+
 // ── prop record ────────────────────────────────────────────────────────────
 const PROP_LABEL = { PRA: "PRA", PR: "Pts+Rebs", PA: "Pts+Asts", RA: "Rebs+Asts" };
 /** PP line results + engine record from graded rows (already filtered to this player + season). */
@@ -347,6 +386,7 @@ export function buildProfiles({ box, players: plMeta = {}, past = {}, tracker, p
     const usgRank = roster.filter((p) => p.s.n >= 3 && p.s.mpg >= 12).sort((a, b) => b.s.usg - a.s.usg);
     const keyIds = [...starters].sort((a, b) => b.s.usg * b.s.mpg - a.s.usg * a.s.mpg).slice(0, 3).map((p) => p.id);
     const playedIn = (gid, id) => played.get(`${gid}|${team}`)?.has(id) ?? false;
+    const teamGameIds = games.filter((g) => g.teams[team]).map((g) => g.game_id);
     const mates = (self) => rotation.filter((m) => m.id !== self.id).map((m) => ({ id: m.id, name: m.name, window: windowOf(m.id, team) }));
     const up = upcoming.get(team) ?? null;
 
@@ -383,6 +423,9 @@ export function buildProfiles({ box, players: plMeta = {}, past = {}, tracker, p
       if (Math.abs(l5.ts - s.ts) >= 0.06 && l5.ppg >= 8) trend.push(`shooting ${l5.ts > s.ts ? "hot" : "cold"} (TS ${pc(l5.ts)} L5 vs ${pc(s.ts)})`);
 
       const ww = withWithout(rows.filter((r) => r.team === team), mates(p), (gid, id) => playedIn(gid, id));
+      const role_change = roleChange({ rows: rows.filter((r) => r.team === team), teamGames: teamGameIds, group: p.group, playedIn,
+        mates: [...P.values()].filter((m) => m.id !== p.id && m.team === team && m.rows.filter((r) => r.team === team).length >= 3).map((m) => ({ id: m.id, name: m.name, group: m.group, rows: m.rows.filter((r) => r.team === team) })),
+        statusOf: (n) => injNow.get(norm(n))?.status ?? null });
       const keyMates = keyIds.filter((id) => id !== p.id);
       const splits = splitFindings(rows, [
         ["home", (r) => r.home, (r) => !r.home, "home", "away"],
@@ -443,7 +486,7 @@ export function buildProfiles({ box, players: plMeta = {}, past = {}, tracker, p
         consistency: Object.fromEntries(CONSISTENCY_STATS.map(([k]) => [k, consistency(rows.map((r) => r[k]))])),
         blowout: blowoutRisk(rows, curve, ratios[role], up?.spread ?? null),
         foul_trouble: foulTrouble(rows),
-        with_without: ww.slice(0, 6),
+        with_without: ww.slice(0, 6), role_change,
         prop_record: propRecord(gradedBy.get(String(p.id)) ?? []),
         schedule: scheduleSummary(rows, up ? loads.get(team)?.get(etDate(up.start)) ?? null : null),
         tracking: trackingFor(p.id, up?.opp),
@@ -507,6 +550,7 @@ export function renderProfiles(a) {
         `- **Consistency (avg ± SD, floor–ceiling = 10th–90th pct game):** ${CONSISTENCY_STATS.map(([k, lab]) => `${lab} ${c[k].mean} ± ${c[k].sd} (${c[k].floor}–${c[k].ceiling})`).join(" · ")}`,
         `- **Blowout risk:** ${b.min_close} min in non-blowouts (${b.close_n}g)${b.min_blowout_raw != null ? `, ${b.min_blowout_raw} in blowouts (${b.blowout_n}g)` : ""}; expected min at spread 0 / 6 / 12: ${b.exp_min["0"]} / ${b.exp_min["6"]} / ${b.exp_min["12"]}${b.tonight ? ` · **next game spread ${sgn(b.tonight.spread)} → ${pc(b.tonight.p_blowout)} blowout chance, ~${b.tonight.exp_min} min**` : ""}`,
         `- **Foul trouble:** ${ft.trouble_games}/${ft.games} games with ${FOUL_TROUBLE_PF}+ PF (${pc(ft.rate)})${ft.fouled_out ? `, fouled out ${ft.fouled_out}×` : ""}, ${ft.pf_per36} PF/36${ft.min_in_trouble != null ? ` — ${ft.min_in_trouble} min in those games vs ${ft.min_otherwise}` : ""}`,
+        `- **Role change:** ${p.role_change?.summary.length ? p.role_change.summary.join(" · ") : "none (minutes steady, no fresh absence or returning teammate)"}`,
         `- **With / without teammates:** ${p.with_without.length ? "" : "no teammate has missed 2+ of his games"}`,
         ...p.with_without.map((w) => `  - without ${w.name} (${w.n_without}g): ${w.stats.pts.without} pts / ${w.stats.reb.without} reb / ${w.stats.ast.without} ast in ${w.stats.min.without} min, usage ${pc(w.stats.usg.without)} — vs ${w.stats.pts.with} / ${w.stats.reb.with} / ${w.stats.ast.with} in ${w.stats.min.with} min, ${pc(w.stats.usg.with)} with him (fantasy ${sgn(w.d_fant)})`),
         `- **Prop record (graded store):** ${pr.std_lines ? `standard PP lines ${pr.over} over / ${pr.under} under of ${pr.std_lines} across ${pr.games} game${pr.games === 1 ? "" : "s"} (lines within a game are correlated) — ${Object.entries(pr.by_stat).filter(([, v]) => v.n >= 2).sort((x, y) => y[1].n - x[1].n).map(([k, v]) => `${k} ${v.over}-${v.under} O-U (avg ${sgn(v.diff)} vs line)`).join(", ")}` : "no graded PP lines"}`,
