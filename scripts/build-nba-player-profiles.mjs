@@ -1,7 +1,8 @@
 // NBA player profiles — every team's starters + key bench, built from the
 // stored per-game box scores (scripts/refresh-nba-boxscores.mjs), the game-log
 // history, the team tracker, the pregame odds/injury snapshots and the graded
-// store, plus the stats.nba.com tracking store (scripts/refresh-nba-tracking.mjs).
+// store, plus the stats.nba.com tracking store (scripts/refresh-nba-tracking.mjs)
+// and the multi-season signals (scripts/build-nba-player-signals.mjs).
 // Logic lives in api/_lib/basketball/player-profiles.js.
 //
 //   data/nba-player-profiles.json         artifact (teams + per-player profiles)
@@ -46,8 +47,11 @@ const graded = readGraded({ league: "NBA" });
 const trackPath = `data/basketball/tracking/nba-${SEASON}.json`;
 const tracking = exists(trackPath) ? readJson(trackPath) : null;
 
-const artifact = buildProfiles({ box: { games: Object.values(box.games) }, players: gl.players, past, tracker, pregame, graded, odds, tracking, matchups });
+// Multi-season pregame signals (scripts/build-nba-player-signals.mjs, run just before this).
+const signals = exists("data/nba-player-signals.json") ? readJson("data/nba-player-signals.json") : null;
+
+const artifact = buildProfiles({ box: { games: Object.values(box.games) }, players: gl.players, past, tracker, pregame, graded, odds, tracking, matchups, signals });
 fs.writeFileSync(path.join(ROOT, "data", "nba-player-profiles.json"), JSON.stringify(artifact));
 fs.mkdirSync(path.join(ROOT, "logs"), { recursive: true });
 fs.writeFileSync(path.join(ROOT, "logs", "nba-player-profiles-latest.md"), renderProfiles(artifact));
-console.log(`nba player profiles ${SEASON}: ${Object.keys(artifact.players).length} players / ${Object.keys(artifact.teams).length} teams, box through ${artifact.through} (${artifact.games} games), ${graded.length} graded rows read, tracking ${tracking ? tracking.fetched_at : "MISSING"}`);
+console.log(`nba player profiles ${SEASON}: ${Object.keys(artifact.players).length} players / ${Object.keys(artifact.teams).length} teams, box through ${artifact.through} (${artifact.games} games), ${graded.length} graded rows read, tracking ${tracking ? tracking.fetched_at : "MISSING"}, signals ${signals ? signals.built_at : "MISSING"}`);

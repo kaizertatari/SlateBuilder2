@@ -14,7 +14,7 @@ home-bridge daemon that the deployed UI forwards to.
 
 | Task | Schedule | What it runs |
 |---|---|---|
-| `grade-outcomes-daily` | 09:00 local (re-enabled 2026-10-13; was disabled 06-21 → 10-13 and still pointed at the old `Slate Builder` checkout) | `conhost.exe --headless scripts/grade-outcomes-task.bat` → `grade-outcomes.mjs` (basketball verdicts ↔ ESPN actuals, emits outcome events), then `export-graded.mjs` (copies every graded verdict↔outcome pair, all leagues incl. EPL graded at 07:00 by `EPL Daily`, into `data/graded/<league>/<YYYY-MM>.jsonl`). Log `logs\grade.log`. Then (shadow, never affects the exit code) refreshes the NBA + WNBA game logs and rebuilds + `--push`es the basketball opponent-factor artifacts (log `logs\opp-model.log`; see "Refresh basketball game logs"), then stores last night's NBA box scores and rebuilds the team tracker + the NBA player profiles (log `logs\nba-tracker.log`; see "NBA team tracker" and "NBA player profiles"). ⚠️ Axiom retention is 30 days and a join needs both events alive, so `data/graded/` is the durable record — commit it with snapshot refreshes. |
+| `grade-outcomes-daily` | 09:00 local (re-enabled 2026-10-13; was disabled 06-21 → 10-13 and still pointed at the old `Slate Builder` checkout) | `conhost.exe --headless scripts/grade-outcomes-task.bat` → `grade-outcomes.mjs` (basketball verdicts ↔ ESPN actuals, emits outcome events), then `export-graded.mjs` (copies every graded verdict↔outcome pair, all leagues incl. EPL graded at 07:00 by `EPL Daily`, into `data/graded/<league>/<YYYY-MM>.jsonl`). Log `logs\grade.log`. Then (shadow, never affects the exit code) refreshes the NBA + WNBA game logs and rebuilds + `--push`es the basketball opponent-factor artifacts (log `logs\opp-model.log`; see "Refresh basketball game logs"), then stores last night's NBA box scores and rebuilds the team tracker, the multi-season player signals + the NBA player profiles (log `logs\nba-tracker.log`; see "NBA team tracker" and "NBA player profiles"). ⚠️ Axiom retention is 30 days and a join needs both events alive, so `data/graded/` is the durable record — commit it with snapshot refreshes. |
 | `PrizePicks Refresh Lines` | 00:00 / 06:00 / 12:00 / 18:00 | PrizePicks lines scrape → `data/prizepicks-lines.json` + blob |
 | `PrizePicks Refresh Odds` | 00:10 / 06:10 / 12:10 / 18:10 | `scripts/refresh-odds-task.bat` → DK+FD no-vig consensus → `data/odds.json` + blob (+10 min after lines so they stay in sync) |
 | `Funnel Watchdog` | every 15 min | `scripts/funnel-watchdog-task.bat` → self-heals the Tailscale funnel zombie (see below) |
@@ -537,6 +537,23 @@ record (graded standard PrizePicks lines over/under + avg actual − line per
 stat; engine picks W-L by tier), trend (L5 vs season), splits (|t| ≥ 2 —
 per-minute splits on ~15 games are often chance; minutes-driven ones are
 reliable), anomaly games (±1.8 SD fantasy, with likely cause) and history.
+
+Signals (multi-season) — `scripts/build-nba-player-signals.mjs`
+(`api/_lib/basketball/player-signals.js`) runs just before the profiles in
+`grade-outcomes-task.bat` (~5 min, no network; manual: `npm run
+build-nba-player-signals`) → `data/nba-player-signals.json` +
+`logs/nba-player-signals-latest.md` (every player with a lead + a league-wide
+table). Players: ≥8 g and ≥20 mpg this season, ≥60 g across this + the two
+prior seasons of game logs. Each game vs his own leave-one-out season mean;
+15 pregame signals (home, back-to-back, 2+ days rest, 3-in-4, opponent on a
+back-to-back, 3rd+ road game, team lost last game, #1 / #2 scorer-teammate
+out, 40+ min last game, 2nd half of season, carry-over from last game / last
+5, opponent DRtg / pace to date) × pts/reb/ast/3PM/PRA/min. Bar = his own
+shuffled max |t| (400 within-season permutations, seeded by player id):
+STRONG > 99th percentile, notable > 95th, both must point the same way in
+every season with ≥10 games. Chance ≈ 1% / 5% of players. The profiles show
+them grouped one line per signal; teammate-out lines name that season's
+top-2 scorers — check the current injury report before using them.
 
 Schedule load (`api/_lib/basketball/arenas.js`, no new data): per team game —
 rest days, back-to-back, 3rd game in 4 nights, 4th in 6, games in the last 7,

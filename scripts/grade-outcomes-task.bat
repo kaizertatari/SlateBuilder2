@@ -47,6 +47,11 @@ REM stats.nba.com player tracking (touches, potential ast, rebound chances,
 REM shot zones, closest defender, on/off, lineups, matchups) -> data\basketball\tracking\.
 REM On failure the previous store is kept and the profiles use it.
 "C:\Program Files\nodejs\node.exe" scripts\refresh-nba-tracking.mjs >> "logs\nba-tracker.log" 2>&1
+REM NBA player signals: per-player search for pregame effects (teammate out,
+REM rest, carry-over, season half, opponent D/pace) over every stored season of
+REM game logs -> data\nba-player-signals.json + logs\nba-player-signals-latest.md,
+REM read by the profiles below. No network (~3 min); never touches rc.
+"C:\Program Files\nodejs\node.exe" scripts\build-nba-player-signals.mjs >> "logs\nba-tracker.log" 2>&1
 REM NBA player profiles (starters + key bench per team) from the box scores
 REM above + tracking + graded store -> data\nba-player-profiles.json +
 REM logs\nba-player-profiles-latest.md. No network; never touches rc.

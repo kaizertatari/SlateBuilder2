@@ -24,6 +24,7 @@
 
 import { scheduleLoad } from "./arenas.js";
 import { shotProfile, playmaking, rebounding, courtImpact } from "./nba-tracking.js";
+import { describeFinding, groupFindings } from "./player-signals.js";
 
 // DraftKings/ESPN game keys use short forms; "LA" is BOTH Los Angeles teams (resolved per game below).
 const ESPN_ABBR = { NY: "NYK", GS: "GSW", SA: "SAS", NO: "NOP", UTAH: "UTA", WSH: "WAS", PHO: "PHX" };
@@ -291,7 +292,18 @@ export function resolveTeam(raw, otherRaw, date, { games = [], matchups = new Ma
   return m === "LAL" || m === "LAC" ? m : null;
 }
 
-export function buildProfiles({ box, players: plMeta = {}, past = {}, tracker, pregame = [], graded = [], odds = null, tracking = null, matchups = new Map(), now = new Date() }) {
+// Multi-season pregame signals (scripts/build-nba-player-signals.mjs): strong + notable findings only.
+function signalsFor(art, id) {
+  const s = art?.players?.[String(id)];
+  return s ? { seasons: art.seasons, games: s.games, per_season: s.per_season, findings: s.findings } : null;
+}
+function signalLines(sg) {
+  if (!sg) return ["- **Signals (multi-season):** not computed (needs ≥8 g and ≥20 mpg this season, ≥60 g across the stored seasons)"];
+  if (!sg.findings.length) return [`- **Signals (multi-season, ${sg.games} g):** no lead beats his shuffled bar in every season`];
+  return [`- **Signals (multi-season, ${sg.games} g):**`, ...groupFindings(sg.findings).map((g) => `  - ${describeFinding(g)}`)];
+}
+
+export function buildProfiles({ box, players: plMeta = {}, past = {}, tracker, pregame = [], graded = [], odds = null, tracking = null, matchups = new Map(), signals = null, now = new Date() }) {
   const games = [...box.games].sort((a, b) => a.date.localeCompare(b.date));
   const res = (raw, other, date) => resolveTeam(raw, other, date, { games, matchups });
   const T = tracker.teams, teams = Object.keys(T);
@@ -491,6 +503,7 @@ export function buildProfiles({ box, players: plMeta = {}, past = {}, tracker, p
         schedule: scheduleSummary(rows, up ? loads.get(team)?.get(etDate(up.start)) ?? null : null),
         tracking: trackingFor(p.id, up?.opp),
         splits, anomalies: anomalies.slice(0, 4), history, change,
+        signals: signalsFor(signals, p.id),
       };
     }
   }
@@ -534,6 +547,7 @@ export function renderProfiles(a) {
     "Starters = most starts in the team's last 5 games; key bench = top-3 bench minutes (≥5 games, ≥12 mpg). Percentiles vs position group (guard / wing / big, ≥15 mpg, ≥5 games).",
     `Splits shown only when |t| ≥ ${SPLIT_T} and the gap ≥ 20% (10% for minutes). Thousands of splits are tested on ~15-game samples, so many PER-MINUTE splits are chance — minutes-driven ones (blowouts, starting vs bench) are the reliable kind.`,
     `Tracking (stats.nba.com, season-to-date, not per game): ${Object.values(a.players)[0]?.tracking?.as_of ?? "not loaded"}. Expected eFG = league FG% by shot zone × his zone mix; expected 3P% = league 3P% by closest-defender distance × his 3PA mix; expected assists / rebounds = league conversion of potential assists / rebound chances.`,
+    "Signals (multi-season, from logs/nba-player-signals-latest.md): pregame effects vs his own season average over every stored season — STRONG beats his shuffled 99th-percentile bar and points the same way every season, notable the 95th. Teammate-out signals name that season's top-2 scorers.",
     `Blowout model: P(final margin ≥ ${a.blowout_curve.margin}) by |spread| — ${a.blowout_curve.buckets.map((b) => `${b.from}+: ${pc(b.p_blowout)} (${b.n}g)`).join(", ")}; league blowout/close minutes ratio starters ${a.blowout_ratios.starter}, bench ${a.blowout_ratios.bench}.`, ""];
   for (const [team, t] of Object.entries(a.teams)) {
     L.push(`## ${team} (${t.record.w}-${t.record.l}) — ORtg ${t.ortg}, DRtg ${t.drtg} (D #${t.def_rank}), pace ${t.pace} (#${t.pace_rank})`, "");
@@ -559,6 +573,7 @@ export function renderProfiles(a) {
         ...trackingLines(p.tracking),
         `- **Trend:** ${p.trend.join("; ") || "steady (L5 ≈ season)"}`,
         `- **Patterns:** ${p.splits.length ? "" : "no split passes the significance bar yet"}`, ...p.splits.map((x) => `  - ${x.text}`),
+        ...signalLines(p.signals),
         `- **Anomalies:** ${p.anomalies.length ? "" : "none (no game beyond ±1.8 SD fantasy)"}`, ...p.anomalies.map((x) => `  - ${x.text}`),
         `- **History:** ${p.change.join("; ") || "same role as last season"}`, ...p.history.map((h) => `  - ${h.season} ${h.team}: ${h.games}g, ${h.mpg} mpg, ${h.ppg}/${h.rpg}/${h.apg}, ${h.tpm} 3PM, TS ${pc(h.ts)}`), "");
     }
