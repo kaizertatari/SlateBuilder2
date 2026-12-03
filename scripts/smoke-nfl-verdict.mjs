@@ -84,6 +84,7 @@ const soft = v(prop("Sam Darnold", "Pass Yards", 195.5));
 check("a PrizePicks line well under the book line → OVER tiered", soft.tier !== "SKIP" && soft.detail.p_market > 0.6 && soft.prob > NFL_POLICY.tierEdge.B + soft.break_even, `${soft.tier} ${soft.prob}`);
 check("tiers never exceed A (uncalibrated)", soft.tier === "A" || soft.tier === "B");
 check("blend sits between model and market", soft.prob >= Math.min(soft.detail.p_model, soft.detail.p_market) - 1e-3 && soft.prob <= Math.max(soft.detail.p_model, soft.detail.p_market) + 1e-3);
+check("policy v3: books-only — standard P = the book price at the PrizePicks line", NFL_POLICY.blend.market === 1 && near(soft.prob, soft.detail.p_market, 1e-3), `${soft.prob} vs ${soft.detail.p_market}`);
 check("verdicts are deterministic (seeded)", v(prop("Sam Darnold", "Pass Yards", 195.5)).prob === nflVerdict(prop("Sam Darnold", "Pass Yards", 195.5), "OVER", buildNflContext({ model, odds, now: NOW })).prob);
 const demon = v(prop("Sam Darnold", "Pass Yards", 245.5, { odds_type: "demon" }));
 const demonRaw = nflVerdict(prop("Sam Darnold", "Pass Yards", 245.5, { odds_type: "demon" }), "OVER", ctx, { ...NFL_POLICY, lineShift: {} });

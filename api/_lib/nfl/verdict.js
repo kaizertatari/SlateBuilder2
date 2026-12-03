@@ -31,11 +31,17 @@ import { blendProb, tierForEdge, capTier, clampP, logit, sigmoid } from "../pick
 import { buildPlayerResolver, nflTeam } from "./names.js";
 
 export const NFL_POLICY = {
-  version: 2,
-  // The books are sharper than a week-6 model: market-heavy pooling.
-  // Refit 2026-11-03 on 21,412 graded lines (3 weeks): best 0.3 overall,
-  // in-sample and leave-one-week-out (0.5491 vs market 0.5506) — kept.
-  blend: { model: 0.3, market: 0.7 },
+  version: 3,
+  // Books only when they price the stat (v3, 2026-12-03 NFL review). The 0.3
+  // model weight (refit 2026-11-03 on weeks 6–8) stopped paying: from week 10
+  // the model's disagreement with the books was anti-predictive (p_model ≥70%
+  // hit 45%, ≤30% hit 55%), its log loss worsened every week (0.697 → 0.747,
+  // market flat ~0.690) and the best weight was 1.0 market from week 8 on.
+  // Tier-policy replay on standard lines with books: 0.7 → 61.8% / 53.9%
+  // (wk ≤9 / ≥10), 1.0 → 69.7% / 63.3% (scripts/_tmp-nfl-blend-replay.mjs).
+  // The model still supplies the distribution shape the market is tilted onto
+  // and the model-only path (no books → SKIP via modelOnlyMaxTier).
+  blend: { model: 0, market: 1 },
   // Log-odds shift on the blended P per line type (v2, 2026-11-03). Demon
   // overs realized 20.0% vs 23.4% blended on 10,461 graded lines, −2.7 to
   // −3.6 pts every week and at every distance from the book line; a shift
