@@ -14,7 +14,7 @@ home-bridge daemon that the deployed UI forwards to.
 
 | Task | Schedule | What it runs |
 |---|---|---|
-| `grade-outcomes-daily` | 09:00 local (re-enabled 2026-10-13; was disabled 06-21 → 10-13 and still pointed at the old `Slate Builder` checkout) | `conhost.exe --headless scripts/grade-outcomes-task.bat` → `grade-outcomes.mjs` (basketball verdicts ↔ ESPN actuals, emits outcome events), then `export-graded.mjs` (copies every graded verdict↔outcome pair, all leagues incl. EPL graded at 07:00 by `EPL Daily`, into `data/graded/<league>/<YYYY-MM>.jsonl`). Log `logs\grade.log`. Then (shadow, never affects the exit code) refreshes the NBA + WNBA game logs and rebuilds + `--push`es the basketball opponent-factor artifacts (log `logs\opp-model.log`; see "Refresh basketball game logs"), then stores last night's NBA box scores and rebuilds the team tracker (log `logs\nba-tracker.log`; see "NBA team tracker"). ⚠️ Axiom retention is 30 days and a join needs both events alive, so `data/graded/` is the durable record — commit it with snapshot refreshes. |
+| `grade-outcomes-daily` | 09:00 local (re-enabled 2026-10-13; was disabled 06-21 → 10-13 and still pointed at the old `Slate Builder` checkout) | `conhost.exe --headless scripts/grade-outcomes-task.bat` → `grade-outcomes.mjs` (basketball verdicts ↔ ESPN actuals, emits outcome events), then `export-graded.mjs` (copies every graded verdict↔outcome pair, all leagues incl. EPL graded at 07:00 by `EPL Daily`, into `data/graded/<league>/<YYYY-MM>.jsonl`). Log `logs\grade.log`. Then (shadow, never affects the exit code) refreshes the NBA + WNBA game logs and rebuilds + `--push`es the basketball opponent-factor artifacts (log `logs\opp-model.log`; see "Refresh basketball game logs"), then stores last night's NBA box scores and rebuilds the team tracker, the multi-season player signals + the NBA player profiles (log `logs\nba-tracker.log`; see "NBA team tracker" and "NBA player profiles"). ⚠️ Axiom retention is 30 days and a join needs both events alive, so `data/graded/` is the durable record — commit it with snapshot refreshes. |
 | `PrizePicks Refresh Lines` | 00:00 / 06:00 / 12:00 / 18:00 | PrizePicks lines scrape → `data/prizepicks-lines.json` + blob |
 | `PrizePicks Refresh Odds` | 00:10 / 06:10 / 12:10 / 18:10 | `scripts/refresh-odds-task.bat` → DK+FD no-vig consensus → `data/odds.json` + blob (+10 min after lines so they stay in sync) |
 | `Funnel Watchdog` | every 15 min | `scripts/funnel-watchdog-task.bat` → self-heals the Tailscale funnel zombie (see below) |
@@ -509,6 +509,78 @@ then `npm run build-nba-team-tracker`. Run from home (stats.nba.com).
    RATING + PACE within 1.0, every player's GP/PTS/REB/AST/STL/BLK/3PM/FGA vs
    `leaguedashplayerstats` (per stat ±2 = note). FAIL → exit 1, artifact still
    written with `validation`.
+
+## NBA player profiles (this season)
+
+Daily at the end of `grade-outcomes-task.bat`, right after the team tracker
+(log `logs\nba-tracker.log`); manual: `npm run build-nba-player-profiles`.
+No network — reads the stored box scores, `data/basketball/nba-<season>.json`
+(+ the two prior seasons for history), `data/nba-team-tracker.json`, the
+pregame snapshots (`data/basketball/pregame/`: spreads + the latest injury
+report), `data/odds.json` (next-game spread) and the graded store.
+`scripts/build-nba-player-profiles.mjs` (`api/_lib/basketball/player-profiles.js`)
+→ `data/nba-player-profiles.json` + `logs/nba-player-profiles-latest.md`.
+Read by no rule — scouting only.
+
+Per team: starters (most starts in the last 5 team games) + key bench (top-3
+bench mpg, ≥5 games, ≥12 mpg), and "usage when someone sits" (FGA / points
+gained by teammates in games a rotation player missed). Per player: role +
+archetype, stat line, strengths / weaknesses (percentile vs guard / wing / big
+peers ≥15 mpg), consistency (avg ± SD, floor/ceiling = 10th/90th percentile
+game) for pts/reb/ast/3PM/PRA/fantasy/min, blowout risk (league P(final
+margin ≥ 15) by |spread| bucket × the player's close-vs-blowout minutes
+ratio, shrunk to his role's league ratio with 4 games → expected minutes at
+spread 0 / 6 / 12 and at the next game's spread), with/without every
+rotation teammate (≥2 games each side, only games inside the teammate's
+stint), foul trouble (5+ PF rate, fouled out, minutes in those games), prop
+record (graded standard PrizePicks lines over/under + avg actual − line per
+stat; engine picks W-L by tier), trend (L5 vs season), splits (|t| ≥ 2 —
+per-minute splits on ~15 games are often chance; minutes-driven ones are
+reliable), anomaly games (±1.8 SD fantasy, with likely cause) and history.
+
+Signals (multi-season) — `scripts/build-nba-player-signals.mjs`
+(`api/_lib/basketball/player-signals.js`) runs just before the profiles in
+`grade-outcomes-task.bat` (~5 min, no network; manual: `npm run
+build-nba-player-signals`) → `data/nba-player-signals.json` +
+`logs/nba-player-signals-latest.md` (every player with a lead + a league-wide
+table). Players: ≥8 g and ≥20 mpg this season, ≥60 g across this + the two
+prior seasons of game logs. Each game vs his own leave-one-out season mean;
+15 pregame signals (home, back-to-back, 2+ days rest, 3-in-4, opponent on a
+back-to-back, 3rd+ road game, team lost last game, #1 / #2 scorer-teammate
+out, 40+ min last game, 2nd half of season, carry-over from last game / last
+5, opponent DRtg / pace to date) × pts/reb/ast/3PM/PRA/min. Bar = his own
+shuffled max |t| (400 within-season permutations, seeded by player id):
+STRONG > 99th percentile, notable > 95th, both must point the same way in
+every season with ≥10 games. Chance ≈ 1% / 5% of players. The profiles show
+them grouped one line per signal; teammate-out lines name that season's
+top-2 scorers — check the current injury report before using them.
+
+Schedule load (`api/_lib/basketball/arenas.js`, no new data): per team game —
+rest days, back-to-back, 3rd game in 4 nights, 4th in 6, games in the last 7,
+miles travelled from the previous game's arena (great-circle between home
+arenas; neutral-site games count as the home team's arena), time-zone shift,
+n-th straight road game. Shown for the next game (from `data/odds.json`) plus
+the player's fantasy/minutes in each condition, and fed into the splits.
+
+Tracking (`scripts/refresh-nba-tracking.mjs` →
+`data/basketball/tracking/nba-<season>.json` + one compact line per day in
+`nba-<season>-history.jsonl`; `npm run refresh-nba-tracking`; runs in the
+daily task right before the profiles, needs stats.nba.com = home IP, ~1 min,
+~40 requests). Feeds: `leaguedashptstats` (Possessions, Drives, Passing,
+Rebounding, CatchShoot, PullUpShot), `leaguedashplayershotlocations` (By
+Zone), `leaguedashplayerptshot` × 4 closest-defender ranges,
+`teamplayeronoffdetails` × 30 teams, `leaguedashlineups` (5-man, ≥10 min
+kept), `leagueseasonmatchups` (whole league, one call). Season-to-date
+aggregates, not per game. Sanity gate (exit 1, previous store kept): ≥300
+players with touches, on/off for 30 teams, matchups ≥300 players, lineups
+≥100 players, all six zone rates. Derived in the profile: shot profile (zone
+mix + FG%, catch-and-shoot vs pull-up, open-shot share) and shooting luck
+(eFG vs league zone FG% × his zone mix; 3P% vs league 3P% by defender
+distance × his 3PA mix; flagged at ≥5 pts with ≥80 FGA / ≥40 3PA), playmaking
+volume (touches, time of possession, drives, potential assists → expected
+assists at the league conversion), rebound chances (conversion, contested
+share, deferrals → expected rebounds), on/off net + top lineups, primary
+defenders (season and vs the next opponent's roster) and whom he guards.
 
 ## Refresh EPL data (Premier League model, this season)
 

@@ -1003,5 +1003,27 @@ console.log("\n[z5] postseason variance window");
   assert("[espn] play-in only → no regular bucket", findBucket([{ displayName: "2025-26 Play-In Regular Season" }], false) === null);
 }
 
+// Line-type gate: goblin UNDER is the only odds-type hard SKIP in the finalizer
+// (the standard-line gates were removed at the 2026-12-03 joint review).
+console.log("\n[gates] line-type gate");
+{
+  const { lineTypeGate } = await import("../api/_lib/rules/line-type-gates.js");
+  const g = (o) => lineTypeGate({ direction: "OVER", ...o });
+  assert("[gates] goblin UNDER → gate", !!g({ oddsType: "goblin", direction: "UNDER" }));
+  assert("[gates] goblin OVER → no gate", g({ oddsType: "goblin" }) === null);
+  assert("[gates] standard OVER / UNDER → no gate", g({ oddsType: "standard" }) === null && g({ oddsType: "standard", direction: "UNDER" }) === null);
+  assert("[gates] demon / no oddsType → no gate", g({ oddsType: "demon" }) === null && g({}) === null);
+
+  // Through the engine: standard PR OVER is no longer gated; goblin UNDER is.
+  const prAvg = { ppg: 26.75, rpg: 1.5, apg: 5.5, pa: 32.3, pr: 28.25, pra: 33.8, fg3m: 2.5, fta: 6.75, ft_pct: 0.77 };
+  const prGt = () => { const x = gt(); x.season.averages = prAvg; x.l5.averages = prAvg; x.l5.weighted.averages.pr = 28.4; return x; };
+  const std = applyEngine({ groundTruth: prGt(), statType: "PR", direction: "OVER", line: 20.5, oddsType: "standard" });
+  assert("[gates] engine: standard PR OVER 20.5 viable (no gate)", std.verdict === "OVER" && !std.flags.some((f) => /Line-type gate/.test(f)), `got ${std.verdict}/${std.tier}`);
+  const gob = applyEngine({ groundTruth: gt(), statType: "Points", direction: "OVER", line: 19.5, oddsType: "goblin" });
+  assert("[gates] engine: goblin Points OVER 19.5 still viable", gob.verdict === "OVER", `got ${gob.verdict}/${gob.tier}`);
+  const gobU = applyEngine({ groundTruth: gt(), statType: "Points", direction: "UNDER", line: 19.5, oddsType: "goblin" });
+  assert("[gates] engine: goblin UNDER → SKIP", gobU.verdict === "SKIP", `got ${gobU.verdict}`);
+}
+
 console.log(`\n=== smoke-engine: ${passed} pass, ${failed} fail ===`);
 process.exit(failed > 0 ? 1 : 0);

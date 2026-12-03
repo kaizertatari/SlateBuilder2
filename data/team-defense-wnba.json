@@ -1,7 +1,7 @@
 {
   "league": "WNBA",
   "season": "2026",
-  "fetched_at": "2026-10-18T16:24:56.882Z",
+  "fetched_at": "2026-11-09T09:22:57.188Z",
   "seasons": {
     "Regular Season": {
       "GSV": {
@@ -114,16 +114,16 @@
       "ATL": {
         "team_id": 1611661330,
         "team_name": "Atlanta Dream",
-        "def_rating": 100,
+        "def_rating": 94.8,
         "def_rank": 1,
-        "gp": 6
+        "gp": 12
       },
       "GSV": {
         "team_id": 1611661331,
         "team_name": "Golden State Valkyries",
-        "def_rating": 101.5,
+        "def_rating": 99.3,
         "def_rank": 2,
-        "gp": 7
+        "gp": 13
       },
       "NYL": {
         "team_id": 1611661313,

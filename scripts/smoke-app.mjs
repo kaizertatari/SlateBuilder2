@@ -136,7 +136,9 @@ await test("selectLinesForStat picks goblin + standard + demon correctly", () =>
   for (const [stat, props] of buckets) {
     const chosen = selectLinesForStat(props);
     if (chosen.length === 0) throw new Error(`${stat}: selection returned empty array`);
-    if (chosen.length > 3) throw new Error(`${stat}: selection returned ${chosen.length} (>3)`);
+    const nGoblins = new Set(props.filter((p) => p.odds_type === "goblin").map((p) => p.line)).size;
+    if (chosen.length > nGoblins + 2) throw new Error(`${stat}: selection returned ${chosen.length} (> every goblin + standard + lowest demon)`);
+    if (chosen.filter((c) => c.odds_type === "goblin").length !== nGoblins) throw new Error(`${stat}: not every goblin line selected`);
     const goblinPresent = props.some((p) => p.odds_type === "goblin");
     const standardPresent = props.some((p) => p.odds_type === "standard");
     const demonPresent = props.some((p) => p.odds_type === "demon");
