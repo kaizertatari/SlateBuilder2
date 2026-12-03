@@ -24,6 +24,17 @@ const m1 = { confirmed: true, restriction: 24 };
   const r = apply(ctx({ mechanisms: { mech1: m1, mech2: m2 } }));
   ok(r.fired && r.signals_added >= 1 && r.suppressor, "C: mech1+mech2 both fire");
 }
+// C2) odds type: +4 tailwind on goblin / unknown only; standard + demon report the teammate, no boost
+{
+  const gob = apply({ ...ctx({ mechanisms: { mech2: m2 } }), oddsType: "goblin" });
+  ok(gob.signals_added === 1 && gob.confidence_delta === 4, "C2: goblin mech2 OVER → +4");
+  for (const oddsType of ["standard", "demon"]) {
+    const r = apply({ ...ctx({ mechanisms: { mech2: m2 } }), oddsType });
+    ok(r.fired && r.signals_added === 0 && r.confidence_delta === 0 && r._usage.teammate_out === "Star Guy" && /no boost/.test(r.flag), `C2: ${oddsType} mech2 OVER → flag only, no boost`);
+  }
+  const both = apply({ ...ctx({ mechanisms: { mech1: m1, mech2: m2 } }), oddsType: "standard" });
+  ok(both.suppressor && both.confidence_delta === -4, "C2: standard mech1+mech2 → restriction still suppresses");
+}
 // D) UNDER → no fire (rule-under-mechanism owns UNDER)
 {
   const r = apply(ctx({ direction: "UNDER", mechanisms: { mech2: m2 } }));

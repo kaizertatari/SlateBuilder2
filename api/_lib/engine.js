@@ -106,7 +106,7 @@ const RULES_PRE_S = [
 export function applyEngine({ groundTruth, statType, direction, line, oddsType }) {
   const scale = scaleFor(groundTruth);
   const weights = RULE_WEIGHTS;
-  const ctx = { groundTruth, statType, direction, line, scale, weights };
+  const ctx = { groundTruth, statType, direction, line, scale, weights, oddsType };
   const ruleList = RULES_PRE_S;
 
   // Accumulators.
@@ -233,10 +233,10 @@ export function applyEngine({ groundTruth, statType, direction, line, oddsType }
     }
   }
 
-  // Line-type gates — odds-type-specific hard SKIPs (goblin UNDER, standard
-  // 5h / PR OVER / OVER into a game-script headwind). See line-type-gates.js.
+  // Line-type gate — odds-type-specific hard SKIP (goblin UNDER only). See
+  // line-type-gates.js.
   if (!hardSkip) {
-    const gate = lineTypeGate({ oddsType, direction, statType, rulesFired, flags });
+    const gate = lineTypeGate({ oddsType, direction });
     if (gate) {
       hardSkip = true;
       flags.push(gate);

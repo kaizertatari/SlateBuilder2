@@ -1003,32 +1003,26 @@ console.log("\n[z5] postseason variance window");
   assert("[espn] play-in only → no regular bucket", findBucket([{ displayName: "2025-26 Play-In Regular Season" }], false) === null);
 }
 
-// Line-type gates (2026-11-28): odds-type-specific hard SKIPs in the finalizer.
-console.log("\n[gates] line-type gates");
+// Line-type gate: goblin UNDER is the only odds-type hard SKIP in the finalizer
+// (the standard-line gates were removed at the 2026-12-03 joint review).
+console.log("\n[gates] line-type gate");
 {
   const { lineTypeGate } = await import("../api/_lib/rules/line-type-gates.js");
-  const g = (o) => lineTypeGate({ direction: "OVER", statType: "Points", rulesFired: [], flags: [], ...o });
+  const g = (o) => lineTypeGate({ direction: "OVER", ...o });
   assert("[gates] goblin UNDER → gate", !!g({ oddsType: "goblin", direction: "UNDER" }));
   assert("[gates] goblin OVER → no gate", g({ oddsType: "goblin" }) === null);
-  assert("[gates] goblin OVER + 5h → no gate (5h gate is standard-only)", g({ oddsType: "goblin", rulesFired: ["5h"] }) === null);
-  assert("[gates] standard + 5h (UNDER) → gate", !!g({ oddsType: "standard", direction: "UNDER", rulesFired: ["5h"] }));
-  assert("[gates] standard PR OVER → gate", !!g({ oddsType: "standard", statType: "PR" }));
-  assert("[gates] standard PR UNDER → no gate", g({ oddsType: "standard", statType: "PR", direction: "UNDER" }) === null);
-  assert("[gates] standard OVER + headwind flag → gate", !!g({ oddsType: "standard", flags: ["⚠️ Game-script headwind — blowout risk (spread 11)"] }));
-  assert("[gates] standard OVER + supportive game-script → no gate", g({ oddsType: "standard", flags: ["✅ Game-script — team total 120 favors OVER"] }) === null);
-  assert("[gates] standard UNDER + headwind flag → no gate", g({ oddsType: "standard", direction: "UNDER", flags: ["⚠️ Game-script headwind — x"] }) === null);
-  assert("[gates] demon / no oddsType → no gate", g({ oddsType: "demon", statType: "PR" }) === null && g({ statType: "PR" }) === null);
+  assert("[gates] standard OVER / UNDER → no gate", g({ oddsType: "standard" }) === null && g({ oddsType: "standard", direction: "UNDER" }) === null);
+  assert("[gates] demon / no oddsType → no gate", g({ oddsType: "demon" }) === null && g({}) === null);
 
-  // Through the engine: Plum Points OVER 19.5 is viable (see [a]); PR OVER standard is gated, oddsType omitted is not.
+  // Through the engine: standard PR OVER is no longer gated; goblin UNDER is.
   const prAvg = { ppg: 26.75, rpg: 1.5, apg: 5.5, pa: 32.3, pr: 28.25, pra: 33.8, fg3m: 2.5, fta: 6.75, ft_pct: 0.77 };
   const prGt = () => { const x = gt(); x.season.averages = prAvg; x.l5.averages = prAvg; x.l5.weighted.averages.pr = 28.4; return x; };
-  const base = applyEngine({ groundTruth: prGt(), statType: "PR", direction: "OVER", line: 20.5 });
   const std = applyEngine({ groundTruth: prGt(), statType: "PR", direction: "OVER", line: 20.5, oddsType: "standard" });
-  assert("[gates] engine: fixture PR OVER 20.5 viable without oddsType", base.verdict === "OVER", `got ${base.verdict}/${base.tier}`);
-  assert("[gates] engine: PR OVER without oddsType unchanged by gate", !base.flags.some((f) => /Line-type gate/.test(f)));
-  assert("[gates] engine: standard PR OVER → SKIP + gate flag", std.verdict === "SKIP" && std.flags.some((f) => /Line-type gate/.test(f)), `got ${std.verdict}`);
+  assert("[gates] engine: standard PR OVER 20.5 viable (no gate)", std.verdict === "OVER" && !std.flags.some((f) => /Line-type gate/.test(f)), `got ${std.verdict}/${std.tier}`);
   const gob = applyEngine({ groundTruth: gt(), statType: "Points", direction: "OVER", line: 19.5, oddsType: "goblin" });
   assert("[gates] engine: goblin Points OVER 19.5 still viable", gob.verdict === "OVER", `got ${gob.verdict}/${gob.tier}`);
+  const gobU = applyEngine({ groundTruth: gt(), statType: "Points", direction: "UNDER", line: 19.5, oddsType: "goblin" });
+  assert("[gates] engine: goblin UNDER → SKIP", gobU.verdict === "SKIP", `got ${gobU.verdict}`);
 }
 
 console.log(`\n=== smoke-engine: ${passed} pass, ${failed} fail ===`);

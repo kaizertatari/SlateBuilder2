@@ -13,11 +13,18 @@
 // UNDER path, so handling UNDER here would double-count. This rule fills the
 // symmetric OVER-side gap, where neither mechanism was previously expressed.
 // Counting stats only; no-ops when no mechanism is confirmed.
+//
+// 2026-12-03 joint review: the +4 tailwind applies to goblin lines only (and
+// when the odds type is unknown, e.g. single-prop analyze). On standard/demon
+// lines PrizePicks already prices the absence — usage-shift OVERs hit 49.6%
+// standard (vs 53.6% all engine OVERs) and 34% demon (vs 48%) on the board
+// runs 10-29 → 12-02, so the rule still reports the teammate (flag + _usage)
+// but adds no signal or confidence there.
 
 import { COUNTING_STATS } from "./_helpers.js";
 
 export function apply(ctx) {
-  const { groundTruth, statType, direction } = ctx;
+  const { groundTruth, statType, direction, oddsType } = ctx;
   if (direction !== "OVER" || !COUNTING_STATS.has(statType)) {
     return { fired: false, rule_id: "usage-shift" };
   }
@@ -38,10 +45,13 @@ export function apply(ctx) {
   let confidence_delta = 0;
   const notes = [];
 
+  const tailwind = oddsType !== "standard" && oddsType !== "demon";
   if (m2) {
-    signals_added += 1;
-    confidence_delta += 4;
-    notes.push(`${m2.teammate} out (${m2.teammate_ppg} ppg) → usage redistribution`);
+    if (tailwind) {
+      signals_added += 1;
+      confidence_delta += 4;
+    }
+    notes.push(`${m2.teammate} out (${m2.teammate_ppg} ppg) → usage redistribution${tailwind ? "" : ` (priced into ${oddsType} lines — no boost)`}`);
   }
   if (m1) {
     suppressor = true;
