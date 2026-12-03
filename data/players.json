@@ -213,7 +213,7 @@
   "Alpha Diallo": {
     "nba": 1643813,
     "espn": 4065813,
-    "bbref": null,
+    "bbref": "diallal01",
     "league": "NBA"
   },
   "Alysha Clark": {
@@ -766,6 +766,12 @@
     "bbref": "spencca01",
     "league": "NBA"
   },
+  "Cam Thomas": {
+    "nba": 1630560,
+    "espn": 4432174,
+    "bbref": "thomaca02",
+    "league": "NBA"
+  },
   "Cam Whitmore": {
     "nba": 1641715,
     "espn": 5105592,
@@ -1089,6 +1095,12 @@
     "nba": 1643517,
     "espn": 4848625,
     "bbref": "swainda01",
+    "league": "NBA"
+  },
+  "Dalton Knecht": {
+    "nba": 1642261,
+    "espn": 4897943,
+    "bbref": "knechda01",
     "league": "NBA"
   },
   "Damian Lillard": {
@@ -1602,6 +1614,12 @@
     "bbref": "williga01w",
     "team_abbr": "GS",
     "league": "WNBA"
+  },
+  "Gabe Vincent": {
+    "nba": 1629216,
+    "espn": 3137259,
+    "bbref": "vincega01",
+    "league": "NBA"
   },
   "Gabriela Jaquez": {
     "nba": 1643447,
@@ -2357,10 +2375,22 @@
     "bbref": "tonjejo01",
     "league": "NBA"
   },
+  "Johni Broome": {
+    "nba": 1641780,
+    "espn": 4433569,
+    "bbref": "broomjo01",
+    "league": "NBA"
+  },
   "Johnny Furphy": {
     "nba": 1642277,
     "espn": 5157066,
     "bbref": "furphjo01",
+    "league": "NBA"
+  },
+  "Jonas Aidoo": {
+    "nba": 1643265,
+    "espn": 4684682,
+    "bbref": "aidoojo01",
     "league": "NBA"
   },
   "Jonathan Isaac": {
@@ -2818,12 +2848,6 @@
     "bbref": "johnske10",
     "league": "NBA"
   },
-  "Keshon Gilbert": {
-    "nba": 1642933,
-    "espn": 4585618,
-    "bbref": "gilbeke01",
-    "league": "NBA"
-  },
   "Kevin Durant": {
     "nba": 201142,
     "espn": 3202,
@@ -2840,6 +2864,12 @@
     "nba": 1641755,
     "espn": 4411057,
     "bbref": "mcculke01",
+    "league": "NBA"
+  },
+  "Kevin Porter Jr.": {
+    "nba": 1629645,
+    "espn": 4397140,
+    "bbref": "porteke01",
     "league": "NBA"
   },
   "Kevon Looney": {
@@ -2943,6 +2973,12 @@
     "nba": 1641738,
     "espn": 4431752,
     "bbref": "brownko01",
+    "league": "NBA"
+  },
+  "Kobe Bufkin": {
+    "nba": 1641723,
+    "espn": 4683736,
+    "bbref": "bufkiko01",
     "league": "NBA"
   },
   "Kobe Sanders": {
@@ -3116,6 +3152,12 @@
     "nba": 1628374,
     "espn": 4066336,
     "bbref": "markkla01",
+    "league": "NBA"
+  },
+  "Lawson Lovering": {
+    "nba": 1643133,
+    "espn": 4596528,
+    "bbref": "loverla01",
     "league": "NBA"
   },
   "Leaky Black": {
@@ -3434,6 +3476,12 @@
     "bbref": "baglema01",
     "league": "NBA"
   },
+  "Mason Plumlee": {
+    "nba": 203486,
+    "espn": 2488653,
+    "bbref": "plumlma01",
+    "league": "NBA"
+  },
   "Matas Buzelis": {
     "nba": 1641824,
     "espn": 4711294,
@@ -3512,10 +3560,22 @@
     "team_abbr": "IND",
     "league": "WNBA"
   },
+  "Micah Peavy": {
+    "nba": 1642877,
+    "espn": 4432185,
+    "bbref": "peavymi01",
+    "league": "NBA"
+  },
   "Micah Potter": {
     "nba": 1630695,
     "espn": 4066399,
     "bbref": "pottemi01",
+    "league": "NBA"
+  },
+  "Michael Ajayi": {
+    "nba": 1642369,
+    "espn": 5176517,
+    "bbref": "ajayimi01",
     "league": "NBA"
   },
   "Michael Porter Jr.": {
@@ -3888,6 +3948,12 @@
     "bbref": "traorno01",
     "league": "NBA"
   },
+  "Norchad Omier": {
+    "nba": 1641807,
+    "espn": 4702134,
+    "bbref": "omierno01",
+    "league": "NBA"
+  },
   "Norman Powell": {
     "nba": 1626181,
     "espn": 2595516,
@@ -3967,6 +4033,12 @@
     "bbref": "okongon01",
     "league": "NBA"
   },
+  "Orlando Robinson": {
+    "nba": 1631115,
+    "espn": 4593049,
+    "bbref": "robinor01",
+    "league": "NBA"
+  },
   "Ornella Bankole": {
     "nba": 1643706,
     "espn": 5364343,
@@ -3984,12 +4056,6 @@
     "nba": 1642345,
     "espn": 4601023,
     "bbref": "ighodos01",
-    "league": "NBA"
-  },
-  "Otega Oweh": {
-    "nba": 1642923,
-    "espn": 5106270,
-    "bbref": "owehot01",
     "league": "NBA"
   },
   "Ousmane Dieng": {
@@ -4162,6 +4228,12 @@
     "team_abbr": "CON",
     "league": "WNBA"
   },
+  "Rafael Castro": {
+    "nba": 1643572,
+    "espn": 4684443,
+    "bbref": "castrra01",
+    "league": "NBA"
+  },
   "Raquel Carrera": {
     "nba": 1630384,
     "espn": 4790258,
@@ -4247,6 +4319,12 @@
     "bbref": "howarrh01w",
     "team_abbr": "ATL",
     "league": "WNBA"
+  },
+  "Richie Saunders": {
+    "nba": 1643563,
+    "espn": 5105462,
+    "bbref": "saundri01",
+    "league": "NBA"
   },
   "Rickea Jackson": {
     "nba": 1642288,
@@ -4455,6 +4533,12 @@
     "nba": 1630590,
     "espn": 4431785,
     "bbref": "pippesc02",
+    "league": "NBA"
+  },
+  "Sean Pedulla": {
+    "nba": 1642951,
+    "espn": 4709131,
+    "bbref": "pedulse01",
     "league": "NBA"
   },
   "Serah Williams": {
@@ -4828,12 +4912,6 @@
     "team_abbr": "LA",
     "league": "WNBA"
   },
-  "Tony Bradley": {
-    "nba": 1628396,
-    "espn": 4065673,
-    "bbref": "bradlto01",
-    "league": "NBA"
-  },
   "Toumani Camara": {
     "nba": 1641739,
     "espn": 4431736,
@@ -4888,12 +4966,6 @@
     "bbref": "brazitr01",
     "league": "NBA"
   },
-  "Trey Alexander": {
-    "nba": 1641725,
-    "espn": 4433268,
-    "bbref": "alexatr01",
-    "league": "NBA"
-  },
   "Trey Lyles": {
     "nba": 1626168,
     "espn": 3136196,
@@ -4910,12 +4982,6 @@
     "nba": 1641783,
     "espn": 4702382,
     "bbref": "dasiltr01",
-    "league": "NBA"
-  },
-  "Tristan Enaruna": {
-    "nba": 1642400,
-    "espn": 4431734,
-    "bbref": "enarutr01",
     "league": "NBA"
   },
   "Tristan Vukcevic": {
@@ -5112,6 +5178,12 @@
     "nba": 203897,
     "espn": 3064440,
     "bbref": "lavinza01",
+    "league": "NBA"
+  },
+  "Zack Austin": {
+    "nba": 1643113,
+    "espn": 4702099,
+    "bbref": "austiza01",
     "league": "NBA"
   },
   "Zeke Nnaji": {
