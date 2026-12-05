@@ -107,6 +107,9 @@ const under = eplVerdict(prop("Alpha ST", "Shots", 2.5), "UNDER", c0);
 assert("OVER + UNDER model probs complement (half line)", close(v.detail.p_model + under.detail.p_model, 1, 1e-3));
 const demon = eplVerdict(prop("Alpha ST", "Shots", 1.5, { odds_type: "demon" }), "OVER", c0);
 assert("demon edge measured vs demon break-even, capped ≤ B", close(demon.break_even, breakEven("demon"), 1e-3) && ["SKIP", "B"].includes(demon.tier), `${demon.tier}`);
+const gob = eplVerdict(prop("Alpha ST", "Shots", 0.5, { odds_type: "goblin" }), "OVER", c0);
+assert("goblins carry the EPL goblin EV flag (flag only, not a gate)", gob.rules_fired.includes("flag:epl-goblin-ev") && gob.flags.some((f) => f.includes("EPL goblins")) && !gob.pre_filtered);
+assert("standard lines don't carry the goblin flag", !v.rules_fired.includes("flag:epl-goblin-ev"));
 assert("justification explains model / books / blend", /Model \d+%/.test(v.justification) && /books \d+%/.test(v.justification) && /break-even/.test(v.justification));
 assert("verdict carries grading ids", v.player_id === "1-ST" && v.match_id === "m5" && v.game_start_time === KICKOFF);
 
