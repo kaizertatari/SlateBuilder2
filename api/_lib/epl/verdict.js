@@ -204,6 +204,9 @@ export function eplVerdict(prop, direction, ctx, policy = EPL_POLICY) {
   let tier = tiered.tier;
   const flags = [...tiered.flags];
   const rules = [modelOnly ? "epl-model-only" : "epl-blend", ...tiered.rules];
+  // Flag, not a gate (user decision 2026-12-04): graded EPL goblins hit 44.9% vs the 84.9% break-even
+  // Sept–Dec, and the tightest filter (model ≥70% / consistency) only reached ~72%.
+  if (oddsType === "goblin") { rules.push("flag:epl-goblin-ev"); flags.push("⚠️ EPL goblins have hit ~45% vs an 85% break-even this season (best filters ~72%)"); }
   if (tier !== "SKIP") {
     if (lineupState !== "confirmed" && pStart < policy.rotationStart) { tier = capTier(tier, "B"); rules.push("cap:rotation"); flags.push(`⚠️ ${Math.round(pStart * 100)}% to start — re-run after lineups (~1h before kickoff)`); }
     if (mp.apps < policy.minApps) { tier = capTier(tier, "B"); rules.push("cap:thin-sample"); flags.push(`⚠️ Only ${mp.apps} appearance(s) this season`); }
