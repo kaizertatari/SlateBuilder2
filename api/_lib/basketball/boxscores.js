@@ -108,6 +108,37 @@ export function parseGame({ trad, misc, adv, hustle, def }, date) {
   return game;
 }
 
+// Regulation 240 team-minutes, +25 per overtime.
+const validTeamMinutes = (m) => m >= 239.5 && Math.abs((m - 240) / 25 - Math.round((m - 240) / 25)) <= 0.05;
+
+/**
+ * Two known defects in the v3 traditional feed's minute fields, repaired from
+ * the player rows (deterministic, so safe to re-apply to stored games):
+ *   - bench.minutes repeats starters.minutes in every game → bench.min =
+ *     the bench players' own minutes.
+ *   - team statistics.minutes is occasionally corrupt (0022600231 DEN 168:00,
+ *     0022600260 MIA 0:00 / MIL 60:00, while the players sum to 240 and NBA's
+ *     liveData box says 240:00) → when the team value is impossible and the
+ *     player total is within 0.5 of 240 (+25·OT), use that; flagged
+ *     min_repaired. Anything else is left for validateGame to reject.
+ * Returns a list of what was repaired (team minutes only).
+ */
+export function repairMinutes(game) {
+  const fixed = [];
+  for (const [tri, t] of Object.entries(game.teams)) {
+    const rows = game.players.filter((x) => x.team === tri);
+    const total = rows.reduce((a, x) => a + x.min, 0);
+    t.bench.min = +rows.filter((x) => !x.starter).reduce((a, x) => a + x.min, 0).toFixed(2);
+    if (validTeamMinutes(t.min)) continue;
+    const target = 240 + 25 * Math.max(0, Math.round((total - 240) / 25));
+    if (Math.abs(total - target) > 0.5) continue;
+    fixed.push(`${game.game_id} ${tri}: team minutes ${t.min} → ${target} (player total ${total.toFixed(2)})`);
+    t.min = target;
+    t.min_repaired = true;
+  }
+  return fixed;
+}
+
 export const COUNTED = ["fgm", "fga", "fg3m", "fg3a", "ftm", "fta", "oreb", "dreb", "reb", "ast", "stl", "blk", "pf", "pts"];
 
 /**
@@ -135,8 +166,7 @@ export function validateGame(game) {
   for (const tri of tris) {
     const t = game.teams[tri];
     const tag = `${game.game_id} ${tri}`;
-    // Regulation 240 team-minutes, +25 per overtime.
-    if (!(t.min >= 239.5) || Math.abs(((t.min - 240) / 25) - Math.round((t.min - 240) / 25)) > 0.05) p.push(`${tag}: team minutes ${t.min}`);
+    if (!validTeamMinutes(t.min)) p.push(`${tag}: team minutes ${t.min}`);
     const starters = game.players.filter((x) => x.team === tri && x.starter);
     if (starters.length !== 5) p.push(`${tag}: ${starters.length} starters`);
     for (const f of COUNTED) {

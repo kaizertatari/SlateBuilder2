@@ -18,10 +18,15 @@ function baseFor(leagueId) {
 // stats.nba.com checks these specific x-nba-stats-* headers and a browser-y
 // User-Agent; missing any of them yields a silent 4xx. stats.wnba.com expects
 // the same shape but with wnba.com Origin/Referer.
+// Since ~2026-12 its Akamai edge also wants the browser fetch-metadata and
+// client-hint headers (Sec-Fetch-*, sec-ch-ua*): without them /stats/* calls
+// hang with no response at all (from both residential and cellular IPs),
+// while the same request with them answers in < 1 s. Keep sec-ch-ua's
+// version in step with the User-Agent.
 export const NBA_HEADERS = {
   "User-Agent":
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
-    "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
   "Accept": "application/json, text/plain, */*",
   "Accept-Language": "en-US,en;q=0.9",
   "Origin": "https://www.nba.com",
@@ -29,6 +34,12 @@ export const NBA_HEADERS = {
   "x-nba-stats-origin": "stats",
   "x-nba-stats-token": "true",
   "Connection": "keep-alive",
+  "Sec-Fetch-Site": "same-site",
+  "Sec-Fetch-Mode": "cors",
+  "Sec-Fetch-Dest": "empty",
+  "sec-ch-ua": '"Chromium";v="131", "Not_A Brand";v="24"',
+  "sec-ch-ua-mobile": "?0",
+  "sec-ch-ua-platform": '"Windows"',
 };
 
 export const WNBA_HEADERS = {

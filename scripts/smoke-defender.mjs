@@ -4,21 +4,10 @@
 
 import { resolvePlayerId } from "../api/_lib/player-ids.js";
 import { currentSeason } from "../api/_lib/nba-stats.js";
+// Shared stats.nba.com headers (Akamai wants Sec-Fetch-* / sec-ch-ua since ~2026-12).
+import { NBA_HEADERS as HEADERS } from "../api/_lib/nba-http.js";
 
 import { TEAM_ID_BY_ABBR } from "../api/_lib/team-ids.js";
-
-const HEADERS = {
-  "User-Agent":
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
-    "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-  "Accept": "application/json, text/plain, */*",
-  "Accept-Language": "en-US,en;q=0.9",
-  "Origin": "https://www.nba.com",
-  "Referer": "https://www.nba.com/",
-  "x-nba-stats-origin": "stats",
-  "x-nba-stats-token": "true",
-  "Connection": "keep-alive",
-};
 
 const player = process.argv[2] || "Joel Embiid";
 const oppAbbr = (process.argv[3] || "BOS").toUpperCase();
