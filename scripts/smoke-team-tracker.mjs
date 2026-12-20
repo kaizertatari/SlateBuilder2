@@ -1,5 +1,5 @@
 // Smoke: NBA team tracker — box score parser, accuracy validator, tracker math.
-import { parseGame, validateGame, compareTotals, parseEspnTeamTotals, minutesOf } from "../api/_lib/basketball/boxscores.js";
+import { parseGame, repairMinutes, validateGame, compareTotals, parseEspnTeamTotals, minutesOf } from "../api/_lib/basketball/boxscores.js";
 import { buildTracker, ratesOf } from "../api/_lib/basketball/team-tracker.js";
 
 let pass = 0, fail = 0;
@@ -47,6 +47,20 @@ const bad2 = structuredClone(g); bad2.players.find((p) => p.team === "BBB" && !p
 ok(validateGame(bad2).some((x) => x.includes("6 starters")), "wrong starter count detected");
 const bad3 = structuredClone(g); bad3.teams.AAA.misc.pts_paint = 1;
 ok(validateGame(bad3).some((x) => x.includes("paint")), "paint vs opponent-allowed mismatch detected");
+
+// repairMinutes: the feed's bench.minutes repeats starters.minutes, and team
+// minutes are sometimes corrupt (0022600231 DEN 168:00) while players sum to 240.
+const rm = structuredClone(g);
+rm.teams.AAA.bench.min = rm.teams.AAA.starters.min; rm.teams.AAA.min = 168; rm.teams.BBB.min = 0;
+const fixedMsgs = repairMinutes(rm);
+ok(rm.teams.AAA.bench.min === 72 && rm.teams.BBB.bench.min === 72, "bench minutes rebuilt from bench player rows");
+ok(rm.teams.AAA.min === 240 && rm.teams.AAA.min_repaired && rm.teams.BBB.min === 240 && fixedMsgs.length === 2, "corrupt team minutes repaired from the player total");
+ok(validateGame(rm).length === 0, "repaired game validates");
+const rm2 = structuredClone(g); rm2.teams.AAA.min = 168; rm2.players.find((p) => p.team === "AAA").min -= 10;
+repairMinutes(rm2);
+ok(rm2.teams.AAA.min === 168 && validateGame(rm2).some((x) => x.includes("team minutes")), "no repair when the player total isn't 240 (+25·OT) either");
+const rm3 = structuredClone(g); repairMinutes(rm3);
+ok(rm3.teams.AAA.min === 240 && !rm3.teams.AAA.min_repaired, "valid team minutes left alone");
 
 // compareTotals / ESPN parser
 const espn = parseEspnTeamTotals({ boxscore: { teams: [{ team: { abbreviation: "AA" }, statistics: [

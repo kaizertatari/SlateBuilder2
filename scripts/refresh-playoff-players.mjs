@@ -17,6 +17,8 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { PLAYER_INFO } from "../api/_lib/player-ids.js";
 import { normalizeName as normName } from "../api/_lib/string-utils.js";
+// Shared stats.nba.com headers (Akamai wants Sec-Fetch-* / sec-ch-ua since ~2026-12).
+import { NBA_HEADERS } from "../api/_lib/nba-http.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PLAYERS_JSON_PATH = path.join(ROOT, "data/players.json");
@@ -30,17 +32,6 @@ const NBA_PLAYERINDEX =
 const PLAYOFF_ABBRS = new Set(["RD16", "RD8", "RD4", "RD2"]);
 const MIN_MINUTES = 10;
 const LOOKBACK_DAYS = 14;
-
-const NBA_HEADERS = {
-  "User-Agent":
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36",
-  Referer: "https://www.nba.com/",
-  Origin: "https://www.nba.com",
-  Accept: "application/json, text/plain, */*",
-  "Accept-Language": "en-US,en;q=0.9",
-  "x-nba-stats-origin": "stats",
-  "x-nba-stats-token": "true",
-};
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

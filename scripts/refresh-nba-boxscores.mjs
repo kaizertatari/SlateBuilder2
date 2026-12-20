@@ -29,7 +29,7 @@ import { fileURLToPath } from "node:url";
 import { NBA_HEADERS } from "../api/_lib/nba-http.js";
 import { currentSeason } from "../api/_lib/nba-stats.js";
 import { toNbaAbbr } from "../api/_lib/espn.js";
-import { parseGame, validateGame, compareTotals, parseEspnTeamTotals } from "../api/_lib/basketball/boxscores.js";
+import { parseGame, repairMinutes, validateGame, compareTotals, parseEspnTeamTotals } from "../api/_lib/basketball/boxscores.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -164,9 +164,11 @@ async function main() {
   // are normal and must not trigger a refetch.
   let enriched = 0;
   for (const [id, g] of Object.entries(store.games)) {
-    const before = JSON.stringify(Object.values(g.teams).map((t) => t.totals.tov_total));
+    const snap = () => JSON.stringify(Object.values(g.teams).map((t) => [t.totals.tov_total, t.min, t.bench.min]));
+    const before = snap();
     attachTeamTurnovers(g, logByGame.get(id)?.teams);
-    if (JSON.stringify(Object.values(g.teams).map((t) => t.totals.tov_total)) !== before) enriched++;
+    for (const x of repairMinutes(g)) console.log(`  ~ ${x}`);
+    if (snap() !== before) enriched++;
   }
 
   const lateFeeds = (g) => Object.values(g.teams).some((t) => t.hustle == null || !g.players.some((p) => p.team === t.team && p.matchup != null));
@@ -178,6 +180,7 @@ async function main() {
     try {
       const game = parseGame(await fetchGame(id), meta.date);
       if (!game) throw new Error("unparseable traditional box");
+      for (const x of repairMinutes(game)) console.log(`  ~ ${x}`);
       attachTeamTurnovers(game, meta.teams);
       const { hard, warn } = await crossCheck(game, meta.teams);
       for (const x of warn) console.log(`  ! ${x}`);
