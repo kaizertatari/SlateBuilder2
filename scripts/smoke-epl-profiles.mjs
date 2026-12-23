@@ -66,7 +66,7 @@ if (fs.existsSync("data/epl-matches.json")) {
   const tl = Object.values(real.teams);
   assert("20 teams", tl.length === 20, tl.length);
   assert("every team played ≥ 1 match and has tags array", tl.every((t) => t.mp >= 1 && Array.isArray(t.tags)));
-  assert("xG ranks are 1..20", tl.map((t) => t.stats.xg.rank).sort((a, b) => a - b).join() === Array.from({ length: 20 }, (_, i) => i + 1).join());
+  assert("xG ranks = competition ranking over all 20 (ties share a rank)", compRank(tl, (t) => t.stats.xg) && tl.some((t) => t.stats.xg.rank === 1));
   assert("allowed FWD shots ranks = competition ranking over all 20", compRank(tl, (t) => t.allowed.FWD.shots) && tl.some((t) => t.allowed.FWD.shots.rank === 1));
   const ps = Object.values(real.players);
   assert("≥ 250 player profiles", ps.length >= 250, ps.length);
