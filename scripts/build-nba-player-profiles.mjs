@@ -2,7 +2,9 @@
 // stored per-game box scores (scripts/refresh-nba-boxscores.mjs), the game-log
 // history, the team tracker, the pregame odds/injury snapshots and the graded
 // store, plus the stats.nba.com tracking store (scripts/refresh-nba-tracking.mjs)
-// and the multi-season signals (scripts/build-nba-player-signals.mjs).
+// and the multi-season signals (scripts/build-nba-player-signals.mjs), the daily
+// tracking snapshots (L5/L10 opportunity) and the sportsbook prop history
+// (scripts/capture-odds-history.mjs → line movement).
 // Logic lives in api/_lib/basketball/player-profiles.js.
 //
 //   data/nba-player-profiles.json         artifact (teams + per-player profiles)
@@ -19,6 +21,7 @@ import { fileURLToPath } from "node:url";
 import { currentSeason } from "../api/_lib/nba-stats.js";
 import { buildProfiles, renderProfiles } from "../api/_lib/basketball/player-profiles.js";
 import { readGraded } from "./_graded.mjs";
+import { readHistory } from "../api/_lib/basketball/odds-history.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SEASON = currentSeason(new Date(), "NBA");
@@ -46,12 +49,16 @@ if (exists("data/prizepicks-lines.json")) {
 const graded = readGraded({ league: "NBA" });
 const trackPath = `data/basketball/tracking/nba-${SEASON}.json`;
 const tracking = exists(trackPath) ? readJson(trackPath) : null;
+const jsonl = (p) => (exists(p) ? fs.readFileSync(path.join(ROOT, p), "utf8").split("\n").filter(Boolean) : []);
+// daily season-to-date tracking snapshots (L5 / L10 opportunity) + sportsbook prop history (line movement)
+const trackingHistory = jsonl(`data/basketball/tracking/nba-${SEASON}-history.jsonl`);
+const oddsHistory = readHistory(jsonl(`data/basketball/odds-history/nba-${SEASON}.jsonl`));
 
 // Multi-season pregame signals (scripts/build-nba-player-signals.mjs, run just before this).
 const signals = exists("data/nba-player-signals.json") ? readJson("data/nba-player-signals.json") : null;
 
-const artifact = buildProfiles({ box: { games: Object.values(box.games) }, players: gl.players, past, tracker, pregame, graded, odds, tracking, matchups, signals });
+const artifact = buildProfiles({ box: { games: Object.values(box.games) }, players: gl.players, past, tracker, pregame, graded, odds, tracking, trackingHistory, oddsHistory, matchups, signals });
 fs.writeFileSync(path.join(ROOT, "data", "nba-player-profiles.json"), JSON.stringify(artifact));
 fs.mkdirSync(path.join(ROOT, "logs"), { recursive: true });
 fs.writeFileSync(path.join(ROOT, "logs", "nba-player-profiles-latest.md"), renderProfiles(artifact));
-console.log(`nba player profiles ${SEASON}: ${Object.keys(artifact.players).length} players / ${Object.keys(artifact.teams).length} teams, box through ${artifact.through} (${artifact.games} games), ${graded.length} graded rows read, tracking ${tracking ? tracking.fetched_at : "MISSING"}, signals ${signals ? signals.built_at : "MISSING"}`);
+console.log(`nba player profiles ${SEASON}: ${Object.keys(artifact.players).length} players / ${Object.keys(artifact.teams).length} teams, box through ${artifact.through} (${artifact.games} games), ${graded.length} graded rows read, tracking ${tracking ? tracking.fetched_at : "MISSING"} (${trackingHistory.length} daily snapshots), odds history ${oddsHistory.length} quotes, signals ${signals ? signals.built_at : "MISSING"}`);

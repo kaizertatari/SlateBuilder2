@@ -239,11 +239,50 @@ refuse-write / forward-to-bridge guards fire. Verify per-league counts via
 `node scripts/peek-lines.mjs` after a refresh; a salvaged count only
 shrinks as games tip off.
 
+## Full manual refresh (`npm run refresh:all`)
+
+`scripts/refresh-all.mjs` runs the whole daily pipeline in one command:
+1. The PrizePicks board import (one browser save).
+2. Odds: DK/FD basketball odds, the NBA pregame capture, the NBA odds history,
+   then NFL odds.
+3. NBA players → game logs → opponent model → team defense → box scores →
+   team tracker.
+4. stats.nba.com tracking.
+5. Grading (`grade-outcomes --league NBA`, then `export-graded`). This keeps
+   the profiles' prop record and market record current.
+6. NBA player signals → NBA player profiles → bbref splits.
+7. NFL data, model and profiles; then EPL data, model, odds and profiles.
+
+Each step runs even if an earlier one failed, and the summary lists failures.
+
+Flags:
+- `--leagues NBA,NFL` (default `NBA,NFL,EPL`)
+- `--no-board`
+- `--no-splits`
+- `--no-grade`: skip grading and the export. Grading emits outcome events to
+  Axiom, as the daily `grade-outcomes-daily` task does.
+- `--board-only`
+- `--plan`: print the numbered steps and run nothing.
+
+Residential IP only (board, books, stats.nba.com).
+
 ## Refresh odds
 
 Manual: `npm run refresh-odds`. Logs: `logs/refresh-odds.log`. Runs the
 DK+FD scrape and no-vig consensus the slate builder prices against.
 Residential IP only (same constraint as lines).
+
+**Same-game guard (2026-12-23):** `odds.json` is keyed by player name, so a
+snapshot scraped for one slate used to price the NEXT slate's lines (e.g. 12-23
+prices + spreads applied to Christmas lines). `lookupMarket` / `lookupVegas` now
+take the line's game start (`startTime`; rules pass `groundTruth.game.date`,
+build-slate passes the PrizePicks `start_time`) and ignore a quote whose game
+starts more than 12h away. `lookupVegas` re-resolves the player's team to the
+game at that time, so a posted game line is used even before its props.
+Undated quotes (snapshots before this change) count only for a game starting
+within 24h after `fetched_at`. FanDuel quotes now carry the event `start_time`.
+Known gap: `lookupVegas` still needs a DraftKings-tagged player entry to know
+the team, so game-script stays silent until DK posts that player's props.
 
 **Pregame capture (2026-10-28):** `refresh-odds-task.bat` then runs
 `scripts/capture-nba-pregame.mjs` (never affects the exit code): the ESPN NBA
@@ -551,6 +590,44 @@ record (graded standard PrizePicks lines over/under + avg actual − line per
 stat; engine picks W-L by tier), trend (L5 vs season), splits (|t| ≥ 2 —
 per-minute splits on ~15 games are often chance; minutes-driven ones are
 reliable), anomaly games (±1.8 SD fantasy, with likely cause) and history.
+
+**Prop context (2026-12-24, `api/_lib/basketball/profile-context.js`):**
+- Consistency now covers every stat PrizePicks posts (adds Pts+Reb, Pts+Ast,
+  Reb+Ast, steals, blocks, Blk+Stl, turnovers, 3PA, FGA, FTM).
+- `ladder`: share of games OVER each .5 line from his ~3rd to ~97th
+  percentile game (the goblin tail; the report shows the highest line cleared
+  in ≥85% / ≥75% / ≥58% of games).
+- `last10`, and `role_window`: games since his latest role break. A break is
+  joining the team, his starting status flipping, his own return after 3+
+  missed, or one of the team's top-4 teammates by usage × minutes missing the
+  last 2+ games or coming back after 3+. Fewer than 3 games → no stats (use
+  season / with-without).
+- `opportunity`: L5 / L10 / season minutes, FGA, 3PA, FTA and usage from the
+  box scores. Touches, potential assists, rebound chances and drives come from
+  differencing the daily tracking snapshots (`…/tracking/nba-<season>-history.jsonl`,
+  rounded to 0.1, so ±0.1–0.2 on a 5-game window), with flags when the recent
+  window moves ≥15–25% vs season.
+- `market.record`: graded PP lines with a book price at the line
+  (`market_fair_at_line` = P(bet side), converted to P(over)) by line type:
+  book P(over) vs actual over rate, book's side hit rate, PP line minus book
+  line, and goblins priced ≥80%.
+- `market.movement`: from the odds history below.
+- `availability`: currently out (games missed) or returned within 10 games
+  (missed, games back, minutes since vs before, minutes-cap flag when the
+  first 3 games back average 4+ fewer minutes). The reason is joined from the
+  pregame injury captures, and flagged as a capture gap when none exist for
+  that stretch (e.g. 12-12 → 12-16).
+
+**Odds history (2026-12-24):** `scripts/capture-odds-history.mjs` runs after
+every odds scrape (`refresh-odds-task.bat`, `refresh:all`; manual `npm run
+capture-odds-history`). It appends the dated NBA player props in
+`data/odds.json` that are new or moved since the last capture to
+`data/basketball/odds-history/nba-<season>.jsonl`, one line per capture,
+`{ t, fields: [p, s, g, l, o, b], rows }` (`api/_lib/basketball/odds-history.js`).
+`odds.json` is overwritten on every scrape, so this file is the only record of
+open → close line movement. Seeded 2026-12-23 with the 12-23 slate; earlier
+snapshots exist only in the five git commits of `data/odds.json`. Commit it
+with snapshot refreshes.
 
 Signals (multi-season) — `scripts/build-nba-player-signals.mjs`
 (`api/_lib/basketball/player-signals.js`) runs just before the profiles in

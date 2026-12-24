@@ -14,7 +14,7 @@
 // No-ops (fired:false) when there's no matching market — so props the books
 // don't cover, and the existing smokes, are unaffected.
 
-import { lookupMarket } from "../odds.js";
+import { lookupMarket, gameStartOf } from "../odds.js";
 
 // Stage 5 — WNBA is a softer market: PrizePicks lines lag the sharp consensus
 // more, books disagree more, and a 3-pt line gap is real edge (vs noise in the
@@ -32,7 +32,7 @@ export function apply(ctx) {
   const player = groundTruth?.info?.full_name ?? groundTruth?.player;
   if (!player) return { fired: false, rule_id: "market-edge" };
 
-  const m = lookupMarket({ player, stat: statType, line, league: groundTruth?.league });
+  const m = lookupMarket({ player, stat: statType, line, league: groundTruth?.league, startTime: gameStartOf(groundTruth) });
   if (!m) return { fired: false, rule_id: "market-edge" };
 
   // Stage 5 — per-league market tuning (WNBA looser; see MARKET_TUNING).

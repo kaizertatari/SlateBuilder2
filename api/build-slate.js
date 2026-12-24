@@ -62,7 +62,7 @@ export function collectMarketCandidates(linesData, { league = null, allowedLeagu
       const game = `${p.opponent || "?"}@${p.player_team || "?"}`;
       if (gameSet && !gameSet.has(game)) continue;
       considered++;
-      const m = lookupMarket({ player, stat, line: p.line, league: p.league ?? league });
+      const m = lookupMarket({ player, stat, line: p.line, league: p.league ?? league, startTime: p.start_time ?? null });
       if (!m) continue; // market-driven: only bet what the market prices
       matchedMarket++;
       const overP = m.fair_over; // consensus at this PrizePicks line

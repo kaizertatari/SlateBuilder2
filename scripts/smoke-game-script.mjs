@@ -72,6 +72,26 @@ loadGame({ player: "W", league: "WNBA", game_total: 176, home_spread: 0, away_sp
   ok(h._vegas.team_total === 88, `H: team_total 88 (got ${h._vegas?.team_total})`);
 }
 
+// I) same-game guard (2026-12-23): the player's DK entry is tagged with an
+// earlier game; the line's own game (posted, props not yet) must be used, and
+// with no game at that time the rule stays silent.
+{
+  setOdds({
+    fetched_at: "2026-12-23T21:00:00Z",
+    games: {
+      "UTA@NY": { home: "NY", away: "UTA", start_time: "2026-12-24T00:40:00Z", game_total: 240, home_spread: -12, away_spread: 12 },
+      "SA@NY": { home: "NY", away: "SA", start_time: "2026-12-25T17:10:00Z", game_total: 214.5, home_spread: 3.5, away_spread: -3.5 },
+    },
+    by_player: { P: [{ stat: "Points", league: "NBA", team: "NY", game: "UTA@NY", start_time: "2026-12-24T00:40:00Z", line: 25.5, fair_over: 0.5, sources: [{ book: "dk", line: 25.5, fair_over: 0.5 }] }] },
+  });
+  const at = (date) => apply({ ...ctxFor(), groundTruth: { info: { full_name: "P" }, player: "P", league: "NBA", game: { date } } });
+  const x = at("2026-12-25T17:00Z");
+  ok(x.fired && x._vegas.game_total === 214.5 && x._vegas.team_spread === 3.5, `I1: Christmas line uses SA@NY (total 214.5, spread +3.5; got ${x._vegas?.game_total} ${x._vegas?.team_spread})`);
+  const y = at("2026-12-24T00:40Z");
+  ok(y.fired && y._vegas.game_total === 240 && y._vegas.team_spread === -12, "I2: tonight's line keeps the tagged game");
+  ok(!at("2026-12-27T00:00Z").fired, "I3: no NY game at that time → no fire");
+}
+
 setOdds(null);
 console.log(`\nsmoke-game-script: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

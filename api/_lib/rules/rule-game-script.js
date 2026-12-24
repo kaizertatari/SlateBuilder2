@@ -20,7 +20,7 @@
 // Bench-over-on-favorite is the one game-script case this can't yet call (it
 // needs role/minutes to tell a starter from a reserve) — deferred to Stage 4.
 
-import { lookupVegas } from "../odds.js";
+import { lookupVegas, gameStartOf } from "../odds.js";
 import { COUNTING_STATS } from "./_helpers.js";
 
 // League-average implied TEAM total (game_total / 2 at a pick'em). Deviations
@@ -40,7 +40,7 @@ export function apply(ctx) {
   const player = groundTruth?.info?.full_name ?? groundTruth?.player;
   if (!player || !COUNTING_STATS.has(statType)) return { fired: false, rule_id: "game-script" };
 
-  const v = lookupVegas({ player, league: groundTruth?.league });
+  const v = lookupVegas({ player, league: groundTruth?.league, startTime: gameStartOf(groundTruth) });
   if (!v || typeof v.team_total !== "number") return { fired: false, rule_id: "game-script" };
 
   const lg = v.league === "WNBA" ? "WNBA" : "NBA";

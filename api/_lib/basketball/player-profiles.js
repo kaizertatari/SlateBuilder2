@@ -12,9 +12,14 @@
 //   odds     data/odds.json                           (upcoming spreads, optional)
 //   tracking data/basketball/tracking/nba-<season>.json (optional — shot profile, playmaking,
 //            rebounding, on/off, lineups, matchups; see nba-tracking.js)
+//   trackingHistory  …/tracking/nba-<season>-history.jsonl lines (daily season-to-date
+//            snapshots → L5 / L10 touches, potential assists, rebound chances)
+//   oddsHistory      readHistory(…/odds-history/nba-<season>.jsonl) (line movement)
 //
 // Per player: role + archetype, stat line, strengths / weaknesses (percentile
-// vs position group), consistency (SD, floor/ceiling), blowout risk (expected
+// vs position group), consistency (SD, floor/ceiling) for every PP stat + line
+// ladders + last-10 + current-role window (profile-context.js), opportunity
+// L5/L10, market record + line movement, injury return, blowout risk (expected
 // minutes by spread), with/without every rotation teammate, foul trouble, prop
 // record (PP lines + engine picks), schedule load (rest, 3-in-4, travel, time
 // zones), tracking (shot zones + shooting luck, touches / potential assists,
@@ -25,6 +30,9 @@
 import { scheduleLoad } from "./arenas.js";
 import { shotProfile, playmaking, rebounding, courtImpact } from "./nba-tracking.js";
 import { describeFinding, groupFindings } from "./player-signals.js";
+import { PROP_STATS, CORE_STATS, consistency, ladder, ladderAt, statBlock, roleWindow, opportunity, marketRecord, injuryReturn, KEY_MATES, KEY_MATE_MIN_GAMES } from "./profile-context.js";
+import { lineMovement } from "./odds-history.js";
+export { consistency, ladder, ladderAt };
 
 // DraftKings/ESPN game keys use short forms; "LA" is BOTH Los Angeles teams (resolved per game below).
 const ESPN_ABBR = { NY: "NYK", GS: "GSW", SA: "SAS", NO: "NOP", UTAH: "UTA", WSH: "WAS", PHO: "PHX" };
@@ -51,12 +59,8 @@ export const FOUL_TROUBLE_PF = 5;
 const SPLIT_T = 2, MIN_POOL_MPG = 15, MIN_POOL_N = 5;
 
 // ── consistency ────────────────────────────────────────────────────────────
-export const CONSISTENCY_STATS = [["pts", "Points"], ["reb", "Rebounds"], ["ast", "Assists"], ["fg3m", "3PM"], ["pra", "PRA"], ["fant", "Fantasy"], ["min", "Minutes"]];
-/** { mean, sd, cv, floor (p10), median, ceiling (p90), n } */
-export function consistency(values) {
-  const m = mean(values), s = sd(values);
-  return { n: values.length, mean: r1(m), sd: r1(s), cv: r3(m > 0 ? s / m : NaN), floor: r1(quantile(values, 0.1)), median: r1(quantile(values, 0.5)), ceiling: r1(quantile(values, 0.9)) };
-}
+// Every PP stat (profile-context.js PROP_STATS); the report's headline line shows CORE_STATS.
+export const CONSISTENCY_STATS = PROP_STATS;
 
 // ── blowout model ──────────────────────────────────────────────────────────
 const bucketOf = (absSpread) => { let b = 0; for (let i = 0; i < SPREAD_BUCKETS.length; i++) if (absSpread >= SPREAD_BUCKETS[i]) b = i; return b; };
@@ -303,7 +307,7 @@ function signalLines(sg) {
   return [`- **Signals (multi-season, ${sg.games} g):**`, ...groupFindings(sg.findings).map((g) => `  - ${describeFinding(g)}`)];
 }
 
-export function buildProfiles({ box, players: plMeta = {}, past = {}, tracker, pregame = [], graded = [], odds = null, tracking = null, matchups = new Map(), signals = null, now = new Date() }) {
+export function buildProfiles({ box, players: plMeta = {}, past = {}, tracker, pregame = [], graded = [], odds = null, tracking = null, trackingHistory = [], oddsHistory = [], matchups = new Map(), signals = null, now = new Date() }) {
   const games = [...box.games].sort((a, b) => a.date.localeCompare(b.date));
   const res = (raw, other, date) => resolveTeam(raw, other, date, { games, matchups });
   const T = tracker.teams, teams = Object.keys(T);
@@ -353,6 +357,7 @@ export function buildProfiles({ box, players: plMeta = {}, past = {}, tracker, p
       paint: p.misc?.pts_paint ?? null, defl: p.hustle?.deflections ?? null, contests: p.hustle?.contests ?? null,
       m_fgm: p.matchup?.m_fgm ?? 0, m_fga: p.matchup?.m_fga ?? 0, rest: restOf(p.team, g.date), load: loads.get(p.team)?.get(g.date) ?? null, spread: spread.get(`${g.date}|${p.team}`) ?? null };
     row.fant = fantasy(row); row.pra = row.pts + row.reb + row.ast;
+    row.pr = row.pts + row.reb; row.pa = row.pts + row.ast; row.ra = row.reb + row.ast; row.bs = row.blk + row.stl;
     if (!P.has(p.id)) P.set(p.id, { id: p.id, name: p.name, rows: [] });
     P.get(p.id).rows.push(row);
   }
@@ -379,6 +384,12 @@ export function buildProfiles({ box, players: plMeta = {}, past = {}, tracker, p
     return [rs[0].date, P.get(id).team === team ? "9999-12-31" : rs.at(-1).date];
   };
 
+  // tracking snapshots per player: [{ date, gp, touches, … }] (one per day)
+  const trkHist = new Map();
+  for (const ln of trackingHistory) {
+    const rec = typeof ln === "string" ? JSON.parse(ln) : ln, fi = rec.fields ?? [];
+    for (const row of rec.rows ?? []) { const o = { date: rec.date }; fi.forEach((k, i) => { o[k] = row[i]; }); if (o.gp != null) (trkHist.get(String(o.id)) ?? trkHist.set(String(o.id), []).get(String(o.id))).push(o); }
+  }
   const tp = tracking?.players ?? {};
   const rosterOf = (t) => new Set(Object.values(tp).filter((q) => q.team === t).map((q) => q.id));
   const trackingFor = (id, opp) => {
@@ -399,6 +410,10 @@ export function buildProfiles({ box, players: plMeta = {}, past = {}, tracker, p
     const keyIds = [...starters].sort((a, b) => b.s.usg * b.s.mpg - a.s.usg * a.s.mpg).slice(0, 3).map((p) => p.id);
     const playedIn = (gid, id) => played.get(`${gid}|${team}`)?.has(id) ?? false;
     const teamGameIds = games.filter((g) => g.teams[team]).map((g) => g.game_id);
+    const teamGameList = games.filter((g) => g.teams[team]).map((g) => ({ game_id: g.game_id, date: g.date }));
+    const roleRank = rotation.map((m) => ({ id: m.id, name: m.name, rs: m.rows.filter((r) => r.team === team) })).filter((m) => m.rs.length >= KEY_MATE_MIN_GAMES)
+      .map((m) => { const g = aggregate(m.rs); return { id: m.id, name: m.name, load: (Number.isFinite(g.usg) ? g.usg : 0.2) * g.mpg }; }).sort((x, y) => y.load - x.load);
+    const roleMates = (self) => roleRank.filter((m) => m.id !== self.id).slice(0, KEY_MATES).map(({ id, name }) => ({ id, name }));
     const mates = (self) => rotation.filter((m) => m.id !== self.id).map((m) => ({ id: m.id, name: m.name, window: windowOf(m.id, team) }));
     const up = upcoming.get(team) ?? null;
 
@@ -495,7 +510,13 @@ export function buildProfiles({ box, players: plMeta = {}, past = {}, tracker, p
         season: { ppg: r1(s.ppg), rpg: r1(s.rpg), apg: r1(s.apg), tpm: r1(s.tpm), spg: r1(s.spg), bpg: r1(s.bpg), tpg: r1(s.tpg), fpg: r1(s.fpg), ts: r3(s.ts), fg3: r3(s.fg3), fg3a36: r1(s.fg3a36), ftr: r3(s.ftr),
           ast_pct: r3(s.ast_pct), oreb_pct: r3(s.oreb_pct), dreb_pct: r3(s.dreb_pct), pm36: r1(s.pm36) },
         strengths: strengths.slice(0, 4), weaknesses: weaknesses.slice(0, 3), trend,
-        consistency: Object.fromEntries(CONSISTENCY_STATS.map(([k]) => [k, consistency(rows.map((r) => r[k]))])),
+        consistency: Object.fromEntries(CONSISTENCY_STATS.map(([k]) => [k, consistency(rows.map((r) => r[k]).filter(Number.isFinite))])),
+        ladder: statBlock(rows).ladder,
+        last10: statBlock(rows.slice(-10), { withLadder: false }).consistency,
+        role_window: roleWindow({ rows: rows.filter((r) => r.team === team), allRows: rows, team, teamGames: teamGameList, mates: roleMates(p), playedIn }),
+        opportunity: opportunity(rows, trkHist.get(String(p.id)) ?? []),
+        market: { record: marketRecord(gradedBy.get(String(p.id)) ?? []), movement: lineMovement(oddsHistory, p.name, rows, now) },
+        availability: injuryReturn({ id: p.id, name: p.name, rows: rows.filter((r) => r.team === team), teamGames: teamGameList, playedIn, captures: pregame, status: inj }),
         blowout: blowoutRisk(rows, curve, ratios[role], up?.spread ?? null),
         foul_trouble: foulTrouble(rows),
         with_without: ww.slice(0, 6), role_change,
@@ -541,6 +562,45 @@ function trackingLines(t) {
   }
   return L;
 }
+// consistency (every PP stat), line ladder, last-10 / current-role windows, opportunity, market, availability
+const LAB = Object.fromEntries(PROP_STATS);
+const cons = (c, ks) => ks.filter((k) => c[k]?.n).map((k) => `${LAB[k]} ${c[k].mean} ± ${c[k].sd}, median ${c[k].median} (${c[k].floor}–${c[k].ceiling})`).join(" · ");
+// highest line he cleared in ≥85% (≈ goblin break-even) / ≥75% / ≥57.7% (standard break-even) of games
+const LADDER_LEVELS = [[0.85, "85%"], [0.75, "75%"], [0.577, "58%"]];
+const ladderTxt = (l) => {
+  if (!l) return "";
+  const pts = l.over.map((v, i) => [l.from + i, v]);
+  return LADDER_LEVELS.map(([th, lab]) => { const top = pts.filter(([, v]) => v >= th).at(-1); return top ? `≥${lab} up to ${top[0]} (${Math.round(top[1] * 100)}%)` : null; }).filter(Boolean).join(", ");
+};
+function contextLines(p, c) {
+  const OTHER = PROP_STATS.map(([k]) => k).filter((k) => !CORE_STATS.includes(k));
+  const L = [`- **Consistency (avg ± SD, median, 10th–90th pct game):** ${cons(c, CORE_STATS)}`, `  - other PP stats: ${cons(c, OTHER)}`];
+  const lad = CORE_STATS.filter((k) => k !== "min" && p.ladder?.[k]).map((k) => `${LAB[k]} ${ladderTxt(p.ladder[k])}`).filter((x) => /%/.test(x));
+  if (lad.length) L.push(`- **Line ladder (highest line he went OVER in ≥85% / ≥75% / ≥58% of games; full ladder in the JSON):** ${lad.join(" · ")}`);
+  if (p.last10) L.push(`- **Last 10:** ${cons(p.last10, CORE_STATS)}`);
+  const rw = p.role_window;
+  if (rw) L.push(`- **Current role:** ${rw.reasons.length ? `since ${rw.since} — ${rw.reasons.join("; ")}` : "no role break this season"} (${rw.n}g)${rw.stats ? `: ${cons(rw.stats.consistency, CORE_STATS)}` : rw.n < 3 ? " — too few games, use season / with-without" : ""}${rw.earlier.length ? ` · earlier breaks: ${rw.earlier.join("; ")}` : ""}`);
+  const o = p.opportunity;
+  if (o) {
+    const bx = (k, lab, f = (x) => x) => `${lab} ${f(o.box[k].l5)} / ${f(o.box[k].l10)} / ${f(o.box[k].season)}`;
+    const t = o.tracking, tk = (k, lab) => `${lab} ${t.l5?.[k] ?? "—"} / ${t.l10?.[k] ?? "—"} / ${t.season[k] ?? "—"}`;
+    L.push(`- **Opportunity (L5 / L10 / season):** ${[bx("min", "min"), bx("fga", "FGA"), bx("fg3a", "3PA"), bx("fta", "FTA"), bx("usg", "usage", pc)].join(" · ")}${t ? ` · tracking${t.l5 ? ` (L5 = ${t.l5.n}g since ${t.l5.from})` : ""}: ${[tk("touches", "touches"), tk("potential_ast", "potential ast"), tk("reb_chances", "reb chances"), tk("drives", "drives")].join(" · ")}` : ""}${o.flags.length ? ` — ⚠ ${o.flags.join("; ")}` : ""}`);
+  }
+  const m = p.market;
+  if (m) {
+    const rec = Object.entries(m.record).map(([t, r]) => `${t} ${r.n} lines: book P(over) ${pc(r.book_over)} → went over ${pc(r.over_rate)} (${r.residual > 0 ? "+" : ""}${Math.round(r.residual * 100)} pts vs book), book's side hit ${pc(r.book_side_hit)}${r.pp_minus_book_line != null ? `, PP line ${sgn(r.pp_minus_book_line)} vs book` : ""}${r.book80.n ? `, book ≥80% over: ${r.book80.hit}/${r.book80.n}` : ""}`);
+    const mv = m.movement, nx = mv.next.map((x) => `${x.stat} ${x.open.line} → ${x.now.line} (P over ${pc(x.open.over)} → ${pc(x.now.over)}, ${x.captures} captures)`);
+    L.push(`- **Market (graded lines with a book price; lines in a game are correlated):** ${rec.join(" · ") || "no priced lines graded yet"}`);
+    L.push(`  - line movement: ${nx.length ? `next game ${nx.join(", ")}` : "next game not captured yet"}${mv.past.moved ? ` · past moves ${mv.past.moved}/${mv.past.props} props, avg ${mv.past.avg_abs_line_move} pts, result on the moved side ${mv.past.move_side.hit}/${mv.past.move_side.n}` : ""}`);
+  }
+  const av = p.availability;
+  if (av && av.state !== "healthy") {
+    const why = av.reason ? `${av.reason.status ? `${av.reason.status}${av.reason.injury ? ` (${av.reason.injury})` : ""} — ` : ""}${av.reason.detail}` : "";
+    L.push(av.state === "out" ? `- **Availability:** ⚠ missed the team's last ${av.missed} game${av.missed === 1 ? "" : "s"} (since ${av.missed_from})${why ? ` — ${why}` : ""}`
+      : `- **Availability:** returned ${av.returned_on} after missing ${av.missed} (${why || "reason unknown"}); ${av.games_since} game${av.games_since === 1 ? "" : "s"} back, minutes ${av.min_since.join(", ")} vs ${av.min_before} before${av.min_cap ? " — ⚠ likely minutes cap" : ""}${av.games_since <= 1 ? " (backtest: standard UNDERs in the first game back 56.6%, below the 57.7% break-even)" : ""}`);
+  }
+  return L;
+}
 export function renderProfiles(a) {
   const L = [`# NBA player profiles`, "",
     `Built ${a.built_at} · box scores through ${a.through} (${a.games} games) · injuries as of ${a.injuries_as_of ?? "—"}.`,
@@ -561,7 +621,7 @@ export function renderProfiles(a) {
         `- **Line:** ${s.ppg} pts / ${s.rpg} reb / ${s.apg} ast / ${s.tpm} 3PM / ${s.spg} stl / ${s.bpg} blk / ${s.tpg} tov · fantasy ${s.fpg} · TS ${pc(s.ts)}${s.fg3 != null ? ` · 3P ${pc(s.fg3)} on ${s.fg3a36}/36` : ""} · FT rate ${pc(s.ftr)} · AST% ${pc(s.ast_pct)} · REB% ${pc(s.oreb_pct)} off / ${pc(s.dreb_pct)} def · +/- ${s.pm36}/36`,
         `- **Strengths:** ${p.strengths.map((x) => `${x.label} (${ord(x.pct)} pct)`).join("; ") || "nothing stands out vs position peers"}`,
         `- **Weaknesses:** ${p.weaknesses.map((x) => `${x.label} (${ord(x.pct)} pct)`).join("; ") || "none flagged vs position peers"}`,
-        `- **Consistency (avg ± SD, floor–ceiling = 10th–90th pct game):** ${CONSISTENCY_STATS.map(([k, lab]) => `${lab} ${c[k].mean} ± ${c[k].sd} (${c[k].floor}–${c[k].ceiling})`).join(" · ")}`,
+        ...contextLines(p, c),
         `- **Blowout risk:** ${b.min_close} min in non-blowouts (${b.close_n}g)${b.min_blowout_raw != null ? `, ${b.min_blowout_raw} in blowouts (${b.blowout_n}g)` : ""}; expected min at spread 0 / 6 / 12: ${b.exp_min["0"]} / ${b.exp_min["6"]} / ${b.exp_min["12"]}${b.tonight ? ` · **next game spread ${sgn(b.tonight.spread)} → ${pc(b.tonight.p_blowout)} blowout chance, ~${b.tonight.exp_min} min**` : ""}`,
         `- **Foul trouble:** ${ft.trouble_games}/${ft.games} games with ${FOUL_TROUBLE_PF}+ PF (${pc(ft.rate)})${ft.fouled_out ? `, fouled out ${ft.fouled_out}×` : ""}, ${ft.pf_per36} PF/36${ft.min_in_trouble != null ? ` — ${ft.min_in_trouble} min in those games vs ${ft.min_otherwise}` : ""}`,
         `- **Role change:** ${p.role_change?.summary.length ? p.role_change.summary.join(" · ") : "none (minutes steady, no fresh absence or returning teammate)"}`,

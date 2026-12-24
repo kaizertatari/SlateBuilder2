@@ -24,7 +24,7 @@ import { calibratedProbOver, nbShiftOver, shrinkMean, minutesProfile, lineupMinu
 import { lineProbs } from "./distributions.js";
 import { pipelineVerdict } from "./basketball/policy.js";
 import { projectProb } from "./projection.js";
-import { lookupMarket } from "./odds.js";
+import { lookupMarket, gameStartOf } from "./odds.js";
 
 const INGEST_URL_BASE = "https://api.axiom.co/v1/datasets";
 const TIMEOUT_MS = 5000;
@@ -576,7 +576,7 @@ function shadowMarket(groundTruth, stat, line) {
   const player = groundTruth?.info?.full_name ?? groundTruth?.player;
   if (!player || !stat || typeof line !== "number") return null;
   try {
-    const m = lookupMarket({ player, stat, line, league: groundTruth?.league });
+    const m = lookupMarket({ player, stat, line, league: groundTruth?.league, startTime: gameStartOf(groundTruth) });
     return m ? { no_vig_prob: m.fair_over, sources: (m.sources ?? []).map((x) => ({ book: x.book ?? null, line: x.line, fair_over: x.fair_over })) } : null;
   } catch {
     return null;
