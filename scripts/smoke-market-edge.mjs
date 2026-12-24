@@ -71,6 +71,31 @@ setOdds({ source: "dk", league: "WNBA", by_player: { "Test Player": [{ stat: "3-
 r = apply(ctx("Test Player", "3-Pointers Made", "OVER", 1.5, "WNBA"));
 ok(r.fired && Math.abs(r._market.fair_at_line - 0.80) < 0.01, `J threes Poisson 2.5→1.5 ≈ 0.80 (got ${r._market?.fair_at_line})`);
 
+// K) same-game guard (2026-12-23): odds.json is keyed by player name, so a
+// snapshot scraped for an earlier slate must not price a later game's line.
+{
+  const q = (start_time) => ({ stat: "Points", league: "NBA", line: 25.5, fair_over: 0.7, start_time, sources: [{ book: "dk", line: 25.5, fair_over: 0.7 }] });
+  const gctx = (date) => ({ groundTruth: { player: "Test Player", info: { full_name: "Test Player" }, league: "NBA", game: { date } }, statType: "Points", direction: "OVER", line: 25.5 });
+  setOdds({ fetched_at: "2026-12-23T21:00:00Z", by_player: { "Test Player": [q("2026-12-24T00:40:00Z")] }, games: {} });
+  r = apply(gctx("2026-12-25T17:00Z"));
+  ok(!r.fired, "K1 quote for the 12-23 game does not price the Christmas line");
+  r = apply(gctx("2026-12-24T00:30Z"));
+  ok(r.fired && Math.abs(r._market.fair_at_line - 0.7) < 0.001, "K2 same game (10 min apart) still prices");
+  r = apply({ ...gctx(null), groundTruth: { player: "Test Player", info: { full_name: "Test Player" }, league: "NBA" } });
+  ok(r.fired, "K3 no game start on the context → legacy name-only lookup");
+  // undated quote (older snapshot / FD-only before start times were stored):
+  // trusted only for a game starting within a day after the scrape
+  setOdds({ fetched_at: "2026-12-23T21:00:00Z", by_player: { "Test Player": [q(undefined)] }, games: {} });
+  r = apply(gctx("2026-12-24T00:40Z"));
+  ok(r.fired, "K4 undated quote prices tonight's game");
+  r = apply(gctx("2026-12-26T01:00Z"));
+  ok(!r.fired, "K5 undated quote does not price a game two days out");
+  // two dated quotes for the same stat (back-to-back): the matching one wins
+  setOdds({ fetched_at: "2026-12-23T21:00:00Z", by_player: { "Test Player": [q("2026-12-24T00:40:00Z"), { ...q("2026-12-25T00:10:00Z"), fair_over: 0.4, sources: [{ book: "dk", line: 25.5, fair_over: 0.4 }] }] }, games: {} });
+  r = apply(gctx("2026-12-25T00:00Z"));
+  ok(r.fired && Math.abs(r._market.fair_at_line - 0.4) < 0.001, `K6 back-to-back picks the matching game's quote (got ${r._market?.fair_at_line})`);
+}
+
 setOdds(null);
 console.log(`\nsmoke-market-edge: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

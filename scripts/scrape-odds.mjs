@@ -136,6 +136,9 @@ async function scrapeFanDuel(league) {
   for (const m of Object.values(markets)) if (m.marketType === "MONEY_LINE") gameIds.add(String(m.eventId));
   const byPlayer = {};
   for (const eid of gameIds) {
+    // Event start, so a FanDuel-only quote (DK hasn't posted props yet) still
+    // tells lookupMarket which game it prices.
+    const start_time = events[eid]?.openDate ?? null;
     for (const { stat, slug } of FD_TABS) {
       const ep = await jsonFetch(`${fdBase}/event-page?eventId=${eid}&tab=${slug}&${fdCommon}`);
       const mkts = ep?.attachments?.markets || {};
@@ -153,7 +156,7 @@ async function scrapeFanDuel(league) {
         const ua = under.winRunnerOdds?.americanDisplayOdds?.americanOdds;
         const fair = devigTwoWay(oa, ua);
         if (fair == null) continue;
-        (byPlayer[player] ??= []).push({ stat, line: over.handicap, over_american: parseAmerican(oa), under_american: parseAmerican(ua), fair_over: Number(fair.toFixed(4)) });
+        (byPlayer[player] ??= []).push({ stat, line: over.handicap, over_american: parseAmerican(oa), under_american: parseAmerican(ua), fair_over: Number(fair.toFixed(4)), start_time });
       }
     }
   }
@@ -168,6 +171,7 @@ function mergeBooks(dk, fd, league) {
     const key = `${normalizeName(player)}|${e.stat}`;
     let m = map.get(key);
     if (!m) { m = { display: player, stat: e.stat, meta: {}, sources: [] }; map.set(key, m); }
+    if (m.meta.start_time == null && e.start_time) m.meta.start_time = e.start_time; // FD-only: no game/team, start time only
     if (book === "draftkings") { m.display = player; m.meta = { team: e.team ?? null, opponent: e.opponent ?? null, game: e.game ?? null, start_time: e.start_time ?? null }; }
     if (m.sources.some((s) => s.book === book)) return; // one quote per book (skip dup/alt lines)
     // Line-sanity guard: if a second book's line is implausibly far from the

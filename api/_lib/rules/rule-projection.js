@@ -14,7 +14,7 @@
 // and does model+market agreement beat market alone?"). No-ops when there's no
 // baseline to project from.
 
-import { lookupMarket } from "../odds.js";
+import { lookupMarket, gameStartOf } from "../odds.js";
 import { projectProb } from "../projection.js";
 
 export function apply(ctx) {
@@ -34,7 +34,7 @@ export function apply(ctx) {
   const notes = [`model ${(modelDir * 100).toFixed(0)}% ${direction}`];
 
   let market_agree = null;
-  const m = lookupMarket({ player, stat: statType, line, league: groundTruth?.league });
+  const m = lookupMarket({ player, stat: statType, line, league: groundTruth?.league, startTime: gameStartOf(groundTruth) });
   if (m && typeof m.fair_over === "number") {
     const marketDir = direction === "UNDER" ? 1 - m.fair_over : m.fair_over;
     market_agree = Math.sign(modelEdge || 0) === Math.sign((marketDir - 0.5) || 0);

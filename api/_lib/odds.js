@@ -195,9 +195,40 @@ export function loadOdds() {
   return _odds;
 }
 
+// ─── Same-game guard ────────────────────────────────────────────────────────
+// odds.json is one snapshot keyed by player name: when it was scraped for an
+// earlier slate (e.g. 12-23's odds while analyzing Christmas lines), a lookup
+// by name alone returns the OTHER game's prices and spread. Callers pass the
+// line's game start; an entry counts only when it belongs to that game.
+export const MAX_GAME_GAP_MS = 12 * 3600 * 1000;
+const UNDATED_LOOKAHEAD_MS = 24 * 3600 * 1000;
+
+/** The game start the engine is analyzing (same field verdict-logger logs as game_start_time). */
+export function gameStartOf(groundTruth) {
+  return groundTruth?.game?.date ?? groundTruth?.game?.start_time ?? null;
+}
+
+/**
+ * Does an odds entry starting at `entryStart` belong to the game at `startTime`?
+ * No startTime → true (caller didn't say; legacy behaviour). Dated entry →
+ * within MAX_GAME_GAP_MS. Undated entry (older snapshots; FanDuel-only quotes
+ * before 2026-12-24) → books list pregame props only for a player's NEXT game,
+ * so it counts only when the line's game starts within a day after the scrape.
+ */
+export function sameGame(entryStart, startTime, fetchedAt = _odds?.fetched_at) {
+  const t = Date.parse(startTime);
+  if (!Number.isFinite(t)) return true;
+  const s = Date.parse(entryStart);
+  if (Number.isFinite(s)) return Math.abs(s - t) <= MAX_GAME_GAP_MS;
+  const f = Date.parse(fetchedAt);
+  if (!Number.isFinite(f)) return true;
+  return t >= f - 3600 * 1000 && t - f <= UNDATED_LOOKAHEAD_MS;
+}
+
 /**
  * Look up the sharp market for a (player, stat) and report the fair P(over)
- * and how the book's line compares to the PrizePicks line.
+ * and how the book's line compares to the PrizePicks line. Pass `startTime`
+ * (the line's game start, ISO) so a quote for a different game is ignored.
  *
  * @returns {null | {
  *   fair_over: number,      // de-vigged P(over) at the BOOK's line
@@ -206,7 +237,7 @@ export function loadOdds() {
  *   over_american: number, under_american: number, books: number, source: string
  * }}
  */
-export function lookupMarket({ player, stat, line, league = null }) {
+export function lookupMarket({ player, stat, line, league = null, startTime = null }) {
   if (!_odds) loadOdds();
   const hit = _normIndex?.[normalizeName(player)];
   if (!hit) return null;
@@ -215,8 +246,9 @@ export function lookupMarket({ player, stat, line, league = null }) {
   // collision is otherwise possible. The fallback only admits LEAGUE-LESS
   // entries (legacy/test odds) — never an entry tagged with a different
   // league, which would price the wrong player's market.
-  const entry = (hit.props || []).find((p) => p.stat === stat && (league == null || p.league == null || p.league === league))
-    || (hit.props || []).find((p) => p.stat === stat && p.league == null);
+  const forGame = (p) => sameGame(p.start_time, startTime);
+  const entry = (hit.props || []).find((p) => p.stat === stat && forGame(p) && (league == null || p.league == null || p.league === league))
+    || (hit.props || []).find((p) => p.stat === stat && forGame(p) && p.league == null);
   if (!entry) return null;
 
   // Per-book sources. Back-compat: a flat entry (older schema / injected test
@@ -281,7 +313,7 @@ export function lookupMarket({ player, stat, line, league = null }) {
  *
  * @returns {null | { game_total, team_total, opp_total, team_spread, league, game }}
  */
-export function lookupVegas({ player, league = null } = {}) {
+export function lookupVegas({ player, league = null, startTime = null } = {}) {
   if (!_odds) loadOdds();
   const hit = _normIndex?.[normalizeName(player)];
   if (!hit) return null;
@@ -292,7 +324,18 @@ export function lookupVegas({ player, league = null } = {}) {
   const tagged = (hit.props || []).find((p) => p.game && p.team && (league == null || p.league == null || p.league === league))
     || (hit.props || []).find((p) => p.game && p.team && p.league == null);
   if (!tagged) return null;
-  const g = games[tagged.game];
+  // The tagged entry gives the player's team (DK abbreviation). With a
+  // startTime, use THAT team's game at that time — the game lines post before
+  // player props, so it can be a different game from the tagged entry's.
+  let gameKey = tagged.game;
+  if (startTime != null && Number.isFinite(Date.parse(startTime)) && !sameGame(games[gameKey]?.start_time, startTime)) {
+    const t = Date.parse(startTime);
+    gameKey = Object.entries(games)
+      .filter(([, x]) => (x.home === tagged.team || x.away === tagged.team) && Number.isFinite(Date.parse(x.start_time)) && sameGame(x.start_time, startTime))
+      .sort(([, x], [, y]) => Math.abs(Date.parse(x.start_time) - t) - Math.abs(Date.parse(y.start_time) - t))[0]?.[0] ?? null;
+    if (!gameKey) return null;
+  }
+  const g = games[gameKey];
   if (!g || typeof g.game_total !== "number") return null;
   const teamSpread = tagged.team === g.home ? g.home_spread
     : tagged.team === g.away ? g.away_spread
@@ -305,6 +348,6 @@ export function lookupVegas({ player, league = null } = {}) {
     opp_total: Number((g.game_total - teamTotal).toFixed(1)),
     team_spread: teamSpread,
     league: tagged.league ?? league ?? null,
-    game: tagged.game,
+    game: gameKey,
   };
 }

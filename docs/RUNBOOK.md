@@ -245,6 +245,18 @@ Manual: `npm run refresh-odds`. Logs: `logs/refresh-odds.log`. Runs the
 DK+FD scrape and no-vig consensus the slate builder prices against.
 Residential IP only (same constraint as lines).
 
+**Same-game guard (2026-12-23):** `odds.json` is keyed by player name, so a
+snapshot scraped for one slate used to price the NEXT slate's lines (e.g. 12-23
+prices + spreads applied to Christmas lines). `lookupMarket` / `lookupVegas` now
+take the line's game start (`startTime`; rules pass `groundTruth.game.date`,
+build-slate passes the PrizePicks `start_time`) and ignore a quote whose game
+starts more than 12h away. `lookupVegas` re-resolves the player's team to the
+game at that time, so a posted game line is used even before its props.
+Undated quotes (snapshots before this change) count only for a game starting
+within 24h after `fetched_at`. FanDuel quotes now carry the event `start_time`.
+Known gap: `lookupVegas` still needs a DraftKings-tagged player entry to know
+the team, so game-script stays silent until DK posts that player's props.
+
 **Pregame capture (2026-10-28):** `refresh-odds-task.bat` then runs
 `scripts/capture-nba-pregame.mjs` (never affects the exit code): the ESPN NBA
 injury report + Vegas spread/total per game (from `odds.json`, games with a
