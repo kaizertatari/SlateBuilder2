@@ -81,6 +81,7 @@
     "build-nba-team-tracker": "node scripts/build-nba-team-tracker.mjs",
     "build-nba-player-signals": "node scripts/build-nba-player-signals.mjs",
     "build-nba-player-profiles": "node scripts/build-nba-player-profiles.mjs",
+    "capture-odds-history": "node scripts/capture-odds-history.mjs",
     "refresh-nba-tracking": "node scripts/refresh-nba-tracking.mjs",
     "smoke:team-tracker": "node scripts/smoke-team-tracker.mjs",
     "backtest-basketball-opponent": "node scripts/backtest-basketball-opponent.mjs",

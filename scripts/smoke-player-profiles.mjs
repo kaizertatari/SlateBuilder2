@@ -113,5 +113,64 @@ const md3 = renderProfiles(art3);
 ok(md3.includes("Signals (multi-season, 90 g)") && md3.includes("STRONG · #1 teammate out (Star B '26-27; Star A '25-26) — 20 games without him: +6.5 PTS"), "signal finding renders");
 ok(md3.includes("no lead beats his shuffled bar") && md3.includes("Signals (multi-season):** not computed"), "empty + missing signals render");
 
+// ── prop context (2026-12-24): ladder, every-PP-stat block, role window, opportunity, market, availability, odds history
+{
+  const ctx = await import("../api/_lib/basketball/profile-context.js");
+  const oh = await import("../api/_lib/basketball/odds-history.js");
+  const vals = [8, 9, 10, 10, 11, 12, 12, 13, 14, 15];
+  const l = ctx.ladder(vals);
+  ok(l.from === 7.5 && ctx.ladderAt(l, 9.5) === 0.8 && ctx.ladderAt(l, 12.5) === 0.3 && ctx.ladderAt(l, 30.5) === null, `ladder over-rates (${JSON.stringify(l)})`);
+  ok(ctx.ladder([1, 2, 3]) === null, "ladder needs 8+ games");
+  const brow = (i) => ({ date: `2026-11-${String(10 + i).padStart(2, "0")}`, game_id: `g${i}`, starter: i >= 5, min: 30, pts: 10 + i, reb: 5, ast: 3, fg3m: 1, stl: 1, blk: 1, tov: 2, fg3a: 4, fga: 10 + i, ftm: 2, fta: 3, usg: 0.2,
+    fant: 20, pra: 18 + i, pr: 15 + i, pa: 13 + i, ra: 8, bs: 2 });
+  const sb = ctx.statBlock([...Array(10)].map((_, i) => brow(i)));
+  ok(ctx.PROP_STATS.every(([k]) => sb.consistency[k]?.n === 10) && sb.consistency.bs.mean === 2 && sb.ladder.pts && !sb.ladder.min, "stat block covers every PP stat (no minutes ladder)");
+  // role window: started g5+, key mate missed the last 2 → latest break wins
+  const tg8 = [...Array(8)].map((_, i) => ({ game_id: `g${i}`, date: brow(i).date })), rows8 = [...Array(8)].map((_, i) => brow(i));
+  const mateIn = new Set(["g0", "g1", "g2", "g3", "g4", "g5"]);
+  const rw = ctx.roleWindow({ rows: rows8, team: "AAA", teamGames: tg8, mates: [{ id: 9, name: "Key Mate" }], playedIn: (gid, id) => id === 9 && mateIn.has(gid) });
+  ok(rw.since === brow(6).date && rw.n === 2 && rw.reasons[0] === "Key Mate out (missed last 2)" && rw.earlier[0] === "starting (last 3)" && rw.stats === null, `role window (${JSON.stringify({ ...rw, stats: undefined })})`);
+  // his own return after 3 missed games
+  const tg10 = [...Array(10)].map((_, i) => ({ game_id: `g${i}`, date: brow(i).date })), rowsRet = [0, 1, 2, 6, 7, 8, 9].map((i) => ({ ...brow(i), starter: true }));
+  const rw2 = ctx.roleWindow({ rows: rowsRet, team: "AAA", teamGames: tg10, mates: [], playedIn: () => false });
+  ok(rw2.since === brow(6).date && rw2.reasons[0] === "back from missing 3 straight" && rw2.n === 4 && rw2.stats?.consistency.pts.n === 4, "own return → role break");
+  ok(ctx.roleWindow({ rows: rows8.map((r) => ({ ...r, starter: true })), team: "AAA", teamGames: tg8, mates: [], playedIn: () => true }).since === rows8[0].date, "no break → whole season");
+  // opportunity: snapshot differencing + flags
+  const op = ctx.opportunity([...Array(10)].map((_, i) => brow(i)), [{ date: "2026-11-15", gp: 10, potential_ast: 5, touches: 50 }, { date: "2026-11-20", gp: 15, potential_ast: 6, touches: 50 }]);
+  ok(op.tracking.l5.n === 5 && op.tracking.l5.potential_ast === 8 && op.tracking.l5.touches === 50 && op.box.fga.l5 === 17 && op.box.fga.season === 14.5, `opportunity windows (${JSON.stringify(op.tracking.l5)})`);
+  ok(op.flags.some((f) => f.startsWith("potential assists up 33%")) && !op.flags.some((f) => f.startsWith("touches")), `opportunity flags (${op.flags.join("; ")})`);
+  // market record: P(bet side) → P(over), both directions of a line count once, pushes dropped
+  const gr = (dir, line, mfl, actual, type = "goblin", d = "2026-11-01T19:00:00-04:00") => ({ prop_type: `Points ${dir}`, direction: dir, line, odds_type: type, market_fair_at_line: mfl, market_line_delta: -4, game_start_time: d, outcome: { actual_value: actual } });
+  const mr = ctx.marketRecord([gr("OVER", 15.5, 0.82, 20), gr("UNDER", 15.5, 0.18, 20), gr("UNDER", 22.5, 0.7, 20, "standard"), gr("OVER", 20, 0.5, 20, "standard", "2026-11-02T19:00:00-04:00")]);
+  ok(mr.goblin.n === 1 && mr.goblin.book_over === 0.82 && mr.goblin.over_rate === 1 && mr.goblin.book80.hit === 1 && mr.goblin.pp_minus_book_line === -4, `market goblin (${JSON.stringify(mr.goblin)})`);
+  ok(mr.standard.n === 1 && mr.standard.book_over === 0.3 && mr.standard.over_rate === 0 && mr.standard.book_side_hit === 1, `market standard: UNDER price converted, push dropped (${JSON.stringify(mr.standard)})`);
+  // availability: out / returned with a minutes cap / capture gap
+  const cap = (at, detail) => ({ captured_at: at, injuries: [{ injuries: [{ player: "Pat Player", status: "Out", detail }] }] });
+  const caps = [cap("2026-11-16T15:00:00Z", "Player (knee) is out Monday. Extra.")];
+  const retRows = [0, 1, 2, 3, 4, 8, 9].map((i) => ({ ...brow(i), min: i >= 8 ? 22 : 32 }));
+  const av = ctx.injuryReturn({ id: 1, name: "Pat Player", rows: retRows, teamGames: tg10, playedIn: (gid) => retRows.some((r) => r.game_id === gid), captures: caps });
+  ok(av.state === "returned" && av.missed === 3 && av.games_since === 2 && av.min_cap && av.reason.injury === "knee" && av.reason.detail === "Player (knee) is out Monday.", `returned with minutes cap (${JSON.stringify(av)})`);
+  const avOut = ctx.injuryReturn({ id: 1, name: "Pat Player", rows: [0, 1, 2, 3, 4, 5, 6].map(brow), teamGames: tg10, playedIn: (gid) => ["g0", "g1", "g2", "g3", "g4", "g5", "g6"].includes(gid), captures: [] });
+  ok(avOut.state === "out" && avOut.missed === 3 && /capture gap/.test(avOut.reason.detail), `currently out, no capture → capture gap (${JSON.stringify(avOut)})`);
+  ok(ctx.injuryReturn({ id: 1, name: "x", rows: [0, 1, 2].map(brow), teamGames: tg10.slice(0, 3), playedIn: () => true }).state === "healthy", "never missed → healthy");
+  // odds history: new / unchanged / moved; started games and undated quotes skipped; movement + result side
+  const snap = (t, line, over, extra = []) => ({ fetched_at: t, by_player: { "Pat Player": [{ stat: "Points", league: "NBA", line, fair_over: over, books: 2, start_time: "2026-12-01T00:00:00Z" }, ...extra] } });
+  const rows1 = oh.diffSnapshot(new Map(), snap("2026-11-30T12:00:00Z", 20.5, 0.5, [{ stat: "Assists", league: "NBA", line: 5.5, fair_over: 0.5 }, { stat: "Rebounds", league: "NBA", line: 7.5, fair_over: 0.5, start_time: "2026-11-29T00:00:00Z" }]));
+  ok(rows1.length === 1 && rows1[0][1] === "Points", "diff: dated future props only");
+  const hist = [{ t: "2026-11-30T12:00:00Z", fields: oh.ODDS_HISTORY_FIELDS, rows: rows1 }];
+  ok(oh.diffSnapshot(oh.latestByKey(oh.readHistory(hist)), snap("2026-11-30T18:00:00Z", 20.5, 0.502)).length === 0, "diff: unchanged → nothing");
+  const rows2 = oh.diffSnapshot(oh.latestByKey(oh.readHistory(hist)), snap("2026-11-30T18:00:00Z", 21.5, 0.5));
+  ok(rows2.length === 1 && rows2[0][3] === 21.5, "diff: moved line → appended");
+  hist.push({ t: "2026-11-30T18:00:00Z", fields: oh.ODDS_HISTORY_FIELDS, rows: rows2 });
+  const mvNext = oh.lineMovement(oh.readHistory(hist), "Pat Player", [], new Date("2026-11-30T20:00:00Z"));
+  ok(mvNext.next.length === 1 && mvNext.next[0].open.line === 20.5 && mvNext.next[0].now.line === 21.5 && mvNext.next[0].captures === 2, "movement: next game open → now");
+  const mvPast = oh.lineMovement(oh.readHistory(hist), "Pat Player", [{ date: "2026-11-30", pts: 25 }], new Date("2026-12-02T00:00:00Z"));
+  ok(mvPast.past.moved === 1 && mvPast.past.avg_abs_line_move === 1 && mvPast.past.move_side.hit === 1, `movement: result on the moved side (${JSON.stringify(mvPast.past)})`);
+  // end-to-end: new profile fields + report lines
+  const pp = art.players[100];
+  ok(pp.ladder.pts && pp.last10.bs && pp.role_window && pp.opportunity.box.fga && pp.market.record && pp.market.movement.next && pp.availability, "profile carries the new prop-context fields");
+  ok(md.includes("Line ladder") && md.includes("Opportunity (L5 / L10 / season)") && md.includes("Current role") && md.includes("other PP stats"), "report renders the new sections");
+}
+
 console.log(`smoke-player-profiles: ${pass} pass, ${fail} fail`);
 if (fail) process.exit(1);

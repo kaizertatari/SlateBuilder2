@@ -21,5 +21,9 @@ REM Pregame capture (2026-10-28): ESPN NBA injury report + Vegas spreads and
 REM totals -> data\basketball\pregame\ (not stored anywhere else historically;
 REM needed to backtest known-lineup minutes and blowout risk). Never touches rc.
 "C:\Program Files\nodejs\node.exe" scripts\capture-nba-pregame.mjs >> "logs\refresh-odds.log" 2>&1
+REM Odds history (2026-12-24): NBA player props that are new or moved since the
+REM last capture -> data\basketball\odds-history\ (odds.json is overwritten each
+REM scrape, so this is the only record of line movement). Never touches rc.
+"C:\Program Files\nodejs\node.exe" scripts\capture-odds-history.mjs >> "logs\refresh-odds.log" 2>&1
 echo === %date% %time% end exit=%rc% === >> "logs\refresh-odds.log"
 exit /b %rc%

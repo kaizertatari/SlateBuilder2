@@ -1,8 +1,9 @@
 // One command for a full manual refresh: the PrizePicks board for every league
 // (one browser link, see pp-import.mjs), then DK/FD odds, then everything the
 // team and player analysis reads — NBA player pool, game logs, box scores, opponent/team models,
-// team defense, player signals + profiles (injuries from the pregame
-// capture), splits; NFL + EPL data, models and profiles. Each step runs even if an earlier one failed;
+// team defense, player tracking, graded store, player signals + profiles
+// (injuries from the pregame capture, line movement from the odds history),
+// splits; NFL + EPL data, models and profiles. Each step runs even if an earlier one failed;
 // the summary lists what did not update.
 //
 // Board: if data/pp-import/ has no file saved in the last 2h, opens
@@ -14,7 +15,10 @@
 //        npm run refresh:all -- --leagues NBA,NFL   (default NBA,NFL,EPL; WNBA is off-season)
 //        npm run refresh:all -- --no-board          (skip the board import)
 //        npm run refresh:all -- --no-splits         (skip the ~10 min bbref splits pull)
+//        npm run refresh:all -- --no-grade          (skip grading + the graded-store export; grading
+//                                                     emits outcome events to Axiom, as the daily task does)
 //        npm run refresh:all -- --board-only        (only the PrizePicks board — refresh-prizepicks.cmd)
+//        npm run refresh:all -- --plan              (print the steps that would run, run nothing)
 
 import fs from "node:fs";
 import os from "node:os";
@@ -44,12 +48,16 @@ const add = (name, cmd) => steps.push([name, cmd]);
 // scrape-epl-odds resolves players/teams from the freshly built EPL model.
 if (LEAGUES.has("NBA") || LEAGUES.has("WNBA")) {
   add("basketball odds", node("scrape-odds.mjs"));
-  if (LEAGUES.has("NBA")) add("NBA pregame capture", node("capture-nba-pregame.mjs"));
+  if (LEAGUES.has("NBA")) {
+    add("NBA pregame capture", node("capture-nba-pregame.mjs"));
+    add("NBA odds history", node("capture-odds-history.mjs"));
+  }
 }
 if (LEAGUES.has("NFL")) add("NFL odds", node("scrape-nfl-odds.mjs", "--push"));
 
 // Basketball: player pool (trades/signings) → logs → opponent model → team
-// defense → box scores → team tracker → splits.
+// defense → box scores → team tracker → tracking → graded store → signals →
+// profiles → splits.
 if (LEAGUES.has("NBA")) {
   add("NBA players", node("refresh-nba-players.mjs"));
   add("NBA bbref ids (new)", node("build-bbref-ids.mjs", "--missing", "--league", "NBA"));
@@ -63,8 +71,21 @@ for (const L of ["NBA", "WNBA"]) {
 if (LEAGUES.has("NBA")) {
   add("NBA box scores", node("refresh-nba-boxscores.mjs"));
   add("NBA team tracker", node("build-nba-team-tracker.mjs"));
-  // Profiles take injuries from the newest pregame capture (above), so they
-  // must be rebuilt after it; signals feed the profiles. Both offline.
+  // stats.nba.com tracking (touches, potential assists, rebound chances) + its
+  // daily snapshot line — the profiles' L5/L10 opportunity reads the snapshots.
+  add("NBA tracking", node("refresh-nba-tracking.mjs"));
+}
+// Graded store (prop record + market record in the profiles): grade the newest
+// verdicts, then copy every verdict↔outcome pair into data/graded/ — same
+// order as grade-outcomes-task.bat.
+if (!flag("--no-grade") && (LEAGUES.has("NBA") || LEAGUES.has("WNBA"))) {
+  for (const L of ["NBA", "WNBA"]) if (LEAGUES.has(L)) add(`${L} grade outcomes`, node("grade-outcomes.mjs", "--league", L));
+  add("graded store export", node("export-graded.mjs"));
+}
+if (LEAGUES.has("NBA")) {
+  // Profiles take injuries from the newest pregame capture and line movement
+  // from the odds history (above), tracking snapshots and the graded store, so
+  // they are rebuilt after all of them; signals feed the profiles. Both offline.
   add("NBA player signals", node("build-nba-player-signals.mjs"));
   add("NBA player profiles", node("build-nba-player-profiles.mjs"));
 }
@@ -159,6 +180,13 @@ async function getBoard() {
 }
 
 if (flag("--board-only")) steps.length = 0;
+
+if (flag("--plan")) {
+  console.log(`refresh:all plan (leagues ${[...LEAGUES].join(",")}):`);
+  if (!flag("--no-board")) console.log("   0. PP board import (browser save → refresh-pp-import.mjs)");
+  steps.forEach(([name, cmd], i) => console.log(`  ${String(i + 1).padStart(2)}. ${name.padEnd(22)} ${cmd.replace(NODE + " ", "node ")}`));
+  process.exit(0);
+}
 
 const results = [];
 if (!flag("--no-board")) {
