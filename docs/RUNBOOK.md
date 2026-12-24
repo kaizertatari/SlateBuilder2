@@ -96,6 +96,20 @@ one league: `npm run grade-outcomes:nba` / `grade-outcomes:wnba`. Options:
 `--league NBA|WNBA`, `--date YYYY-MM-DD`, `--lookback N` (default 7 days),
 `--dry-run`. The scheduled task runs the two leagues as separate graders.
 
+**Game matching (fixed 2026-12-23):** a verdict is matched to the ESPN game
+whose tip-off (`tip_utc`, ESPN `gameDate`) is nearest its `game_start_time`,
+within 12 h (`scripts/_grade-match.mjs`). The old matcher compared
+`game_start_time.slice(0, 10)` with ESPN's UTC game day, which put
+PrizePicks-style local start times (`…T19:00:00.000-05:00`) a day behind:
+back-to-back lines were graded with the previous night's game, and other
+evening lines never graded. 588 stored NBA rows were repaired with
+`node scripts/regrade-graded.mjs` (543 re-matched, 45 voided — second night
+of a back-to-back the player sat; NBA uses the official box scores to confirm
+the team played without him). It is idempotent: `--dry-run` reports what
+would change, `--league`, `--since YYYY-MM`. A player who sits out is absent
+from ESPN's gamelog, so the daily grader leaves that verdict ungraded (it
+would be a void) rather than grading it.
+
 **Axiom 50,000-row cap (2026-10-28):** Axiom returns at most 50,000 rows per
 query whatever `| limit` says. The old all-league 7-day pull held 74k verdicts
 (NFL sweeps log 20k+ on busy days), so NBA verdicts from 10-26 on silently

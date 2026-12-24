@@ -74,5 +74,26 @@ try {
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
+// ── verdict → game matching (scripts/_grade-match.mjs) ──────────────────────
+// A back-to-back: ESPN dates are the UTC day of tip-off, so the 7pm-ET game on
+// Nov 6 is "Nov 07" and the Nov 7 game is "Nov 08".
+{
+  const { findGameForStart, gamelogDay, outcomeFor } = await import("./_grade-match.mjs");
+  const b2b = [
+    { game_id: "2", date: "Nov 08, 2026", tip_utc: "2026-11-08T00:30:00.000+00:00", matchup: "ATL vs BKN", minutes: 21, pts: 9 },
+    { game_id: "1", date: "Nov 07, 2026", tip_utc: "2026-11-07T00:00:00.000+00:00", matchup: "ATL vs WSH", minutes: 23, pts: 4 },
+  ];
+  check("UTC start matches its own game", findGameForStart(b2b, "2026-11-08T00:00Z")?.game_id === "2");
+  check("local (-05:00) start matches the same night, not the previous one", findGameForStart(b2b, "2026-11-07T19:00:00.000-05:00")?.game_id === "2");
+  check("first night of the back-to-back still matches night one", findGameForStart(b2b, "2026-11-06T19:00:00.000-05:00")?.game_id === "1");
+  check("posted start 30 min before the real tip across UTC midnight still matches", findGameForStart(b2b, "2026-11-07T18:30:00.000-05:00")?.game_id === "2");
+  check("no game near the start → null (left ungraded)", findGameForStart(b2b, "2026-11-12T19:00:00.000-05:00") === null);
+  const legacy = b2b.map((g) => { const c = { ...g }; delete c.tip_utc; return c; });
+  check("gamelog without tip_utc falls back to the UTC day", findGameForStart(legacy, "2026-11-07T19:00:00.000-05:00")?.game_id === "2");
+  check("gamelogDay parses fmtDate output as UTC", gamelogDay("Nov 07, 2026") === "2026-11-07" && gamelogDay("2026-11-07") === "2026-11-07");
+  check("outcomeFor grades against the matched game", outcomeFor({ prop_type: "Points OVER", line: 6.5, direction: "OVER" }, b2b[0])?.hit_or_miss === "hit");
+  check("outcomeFor voids a DNP", outcomeFor({ prop_type: "Points OVER", line: 6.5, direction: "OVER" }, { minutes: 0 })?.hit_or_miss === "void");
+}
+
 console.log(`\nsmoke-graded: ${pass} PASS, ${fail} FAIL`);
 if (fail) process.exit(1);

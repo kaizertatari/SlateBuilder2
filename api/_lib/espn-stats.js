@@ -268,6 +268,10 @@ export async function getLastNGames(athleteId, n = 5, { season, postseason = fal
   const games = top.map((g) => ({
     game_id: String(g.eventId),
     date: fmtDate(g.gameDate),
+    // Exact tip-off instant (ESPN gameDate, ISO UTC). The grader matches a
+    // verdict to its game by this, not by `date`: `date` is the UTC calendar
+    // day, which is a day ahead of the US date for evening tips.
+    tip_utc: g.gameDate ?? null,
     matchup: g.matchup,
     result: g.result,
     minutes: g.minutes,
