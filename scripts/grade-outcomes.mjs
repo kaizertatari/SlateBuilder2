@@ -39,41 +39,10 @@ loadEnvLocal();
 import { getLastNGames } from "../api/_lib/espn-stats.js";
 import { currentSeason } from "../api/_lib/nba-stats.js";
 import { queryAxiomWindowed } from "./_axiom.mjs";
+import { findGameForStart, STAT_TO_ACTUAL, canonicalStat, gradeRaw, num, utcDay } from "./_grade-match.mjs";
 
 const AXIOM_INGEST_URL_BASE = "https://api.axiom.co/v1/datasets";
 const GRADED_LEAGUES = ["NBA", "WNBA"];
-
-// Per-stat extractor against an ESPN gamelog entry. Composites are summed
-// in JS so we don't depend on the gamelog shipping a PRA/PR/PA/RA field
-// (it doesn't — getLastNGames computes PRA but not the partials).
-//
-// Fantasy Score uses the FanDuel formula:
-//   pts + 1.2·reb + 1.5·ast + 3·stl + 3·blk − 1·tov
-// matching api/_lib/ground-truth.js fantasyScoreFanDuel. Missing tov in the
-// gamelog (rare; ESPN ships TO in the column map) underestimates the
-// penalty by at most ~2-3 pts on a ~50-pt baseline — acceptable risk for
-// hit/miss decisions; if it becomes a problem we can return null and
-// treat the grade as unknown like postponed games.
-const STAT_TO_ACTUAL = {
-  Points: (g) => num(g.pts),
-  Rebounds: (g) => num(g.reb),
-  Assists: (g) => num(g.ast),
-  PRA: (g) => num(g.pts) + num(g.reb) + num(g.ast),
-  PR: (g) => num(g.pts) + num(g.reb),
-  PA: (g) => num(g.pts) + num(g.ast),
-  RA: (g) => num(g.reb) + num(g.ast),
-  "3-Pointers Made": (g) => num(g.fg3m),
-  "3-Pointers Attempted": (g) => num(g.fg3a),
-  "FG Attempted": (g) => num(g.fga),
-  "Blocks+Steals": (g) => num(g.blk) + num(g.stl),
-  "Fantasy Score": (g) =>
-    num(g.pts)
-    + 1.2 * num(g.reb)
-    + 1.5 * num(g.ast)
-    + 3 * num(g.stl)
-    + 3 * num(g.blk)
-    - num(g.tov),
-};
 
 // ─── Main ──────────────────────────────────────────────────────────────────
 
@@ -191,19 +160,12 @@ async function main(league) {
       if (v.skip_kind === "unjustified_after_retry") auditUnjustifiedAfterRetry++;
       if (Array.isArray(v.data_used_mismatches) && v.data_used_mismatches.length > 0) auditMismatches++;
 
-      // Match on calendar date. game_start_time is an ISO string with TZ
-      // ("2026-05-22T23:30Z"); gamelog `date` is the human-readable
-      // "MMM DD, YYYY" format from fmtDate (string-utils.js). Parse the
-      // gamelog date into ISO YYYY-MM-DD before comparing — earlier
-      // versions of fmtDate emitted YYYY-MM-DD which is why the comment
-      // claimed direct equality; that contract changed but this matcher
-      // was never updated.
-      const targetDay = v.game_start_time ? v.game_start_time.slice(0, 10) : null;
-      const onTargetDay = (x) => {
-        const d = new Date(x.date);
-        return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === targetDay;
-      };
-      let entry = games.find(onTargetDay);
+      // Match by tip-off instant (scripts/_grade-match.mjs): the old
+      // slice(0, 10) day match read PrizePicks-style local start times a day
+      // behind ESPN's UTC gamelog dates and graded back-to-back lines with the
+      // previous night's game.
+      const targetDay = utcDay(v.game_start_time);
+      let entry = findGameForStart(games, v.game_start_time);
       if (!entry && targetDay) {
         if (otherGames == null) {
           const alt = await getLastNGames(g.espn_id, 50, {
@@ -213,7 +175,7 @@ async function main(league) {
           }).catch(() => null);
           otherGames = alt?.games ?? [];
         }
-        entry = otherGames.find(onTargetDay);
+        entry = findGameForStart(otherGames, v.game_start_time);
       }
       if (!entry) {
         postponed++;
@@ -371,24 +333,8 @@ function joinKey(e) {
   ].join("|");
 }
 
-function canonicalStat(propType) {
-  if (!propType) return null;
-  return String(propType).replace(/\s+(OVER|UNDER)\s*$/i, "").trim();
-}
 
-function gradeRaw(actual, line, direction) {
-  if (!Number.isFinite(actual) || !Number.isFinite(line)) return "miss";
-  if (actual === line) return "push";
-  if (String(direction).toUpperCase() === "OVER") return actual > line ? "hit" : "miss";
-  return actual < line ? "hit" : "miss";
-}
 
-function num(v) {
-  if (v == null) return 0;
-  if (typeof v === "number") return v;
-  const n = Number(v);
-  return Number.isFinite(n) ? n : 0;
-}
 
 function iso(d) {
   return d.toISOString();
