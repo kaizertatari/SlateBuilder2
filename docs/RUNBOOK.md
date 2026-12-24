@@ -605,8 +605,15 @@ reliable), anomaly games (±1.8 SD fantasy, with likely cause) and history.
 - `opportunity`: L5 / L10 / season minutes, FGA, 3PA, FTA and usage from the
   box scores. Touches, potential assists, rebound chances and drives come from
   differencing the daily tracking snapshots (`…/tracking/nba-<season>-history.jsonl`,
-  rounded to 0.1, so ±0.1–0.2 on a 5-game window), with flags when the recent
-  window moves ≥15–25% vs season.
+  rounded to 0.1, so ±0.1–0.2 on a 5-game window). Role-change flags (minutes,
+  FGA, 3PA, usage, potential assists, rebound chances, touches, drives) need
+  both a 12–25% move vs season AND z ≥ 2.5 (`OPP_Z`) vs his own earlier games,
+  using his game-to-game SD. Tracking stats have no per-game values, so their
+  SD is his CV on the closest box stat (AST / REB / FGA) × level, floored at
+  Poisson √level. Backtest 2026-12-24 (box stats, last 5 games vs next 3): any
+  5-game move persists 64% of the time; the old share-only rule 74–76% on
+  22–31% of checks; z ≥ 2.5 86–88% on 2–4% of checks. On 12/23 the flags fell
+  from 90+ to 19 of 150 starters. `flag_detail` holds the numbers.
 - `market.record`: graded PP lines with a book price at the line
   (`market_fair_at_line` = P(bet side), converted to P(over)) by line type:
   book P(over) vs actual over rate, book's side hit rate, PP line minus book

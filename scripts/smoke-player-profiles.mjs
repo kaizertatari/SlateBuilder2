@@ -136,9 +136,18 @@ ok(md3.includes("no lead beats his shuffled bar") && md3.includes("Signals (mult
   ok(rw2.since === brow(6).date && rw2.reasons[0] === "back from missing 3 straight" && rw2.n === 4 && rw2.stats?.consistency.pts.n === 4, "own return → role break");
   ok(ctx.roleWindow({ rows: rows8.map((r) => ({ ...r, starter: true })), team: "AAA", teamGames: tg8, mates: [], playedIn: () => true }).since === rows8[0].date, "no break → whole season");
   // opportunity: snapshot differencing + flags
-  const op = ctx.opportunity([...Array(10)].map((_, i) => brow(i)), [{ date: "2026-11-15", gp: 10, potential_ast: 5, touches: 50 }, { date: "2026-11-20", gp: 15, potential_ast: 6, touches: 50 }]);
-  ok(op.tracking.l5.n === 5 && op.tracking.l5.potential_ast === 8 && op.tracking.l5.touches === 50 && op.box.fga.l5 === 17 && op.box.fga.season === 14.5, `opportunity windows (${JSON.stringify(op.tracking.l5)})`);
-  ok(op.flags.some((f) => f.startsWith("potential assists up 33%")) && !op.flags.some((f) => f.startsWith("touches")), `opportunity flags (${op.flags.join("; ")})`);
+  const op = ctx.opportunity([...Array(10)].map((_, i) => ({ ...brow(i), ast: i % 2 ? 2 : 4 })), [{ date: "2026-11-15", gp: 10, potential_ast: 4, touches: 50 }, { date: "2026-11-20", gp: 15, potential_ast: 6, touches: 50 }]);
+  ok(op.tracking.l5.n === 5 && op.tracking.l5.potential_ast === 10 && op.tracking.l5.touches === 50 && op.box.fga.l5 === 17 && op.box.fga.season === 14.5, `opportunity windows (${JSON.stringify(op.tracking.l5)})`);
+  ok(op.flags.some((f) => f.startsWith("potential assists up 67%") && f.includes("SD from AST")) && !op.flags.some((f) => f.startsWith("touches")), `tracking flag: SD from the box proxy (${op.flags.join("; ")})`);
+  ok(!op.flags.some((f) => f.startsWith("FGA")), "steady FGA climb under the z bar → no flag");
+  const small = ctx.opportunity([...Array(10)].map((_, i) => ({ ...brow(i), fga: i % 2 ? 9 : 11 })), [{ date: "2026-11-15", gp: 10, drives: 3.8 }, { date: "2026-11-20", gp: 15, drives: 3.4 }]);
+  ok(!small.flags.some((f) => f.startsWith("drives")), `small-count drop (3.8 → 2.6) stays under the Poisson floor (${small.flags.join("; ")})`);
+  // box: steady role then a real jump flags; a big but noisy swing does not
+  const jump = [...Array(15)].map((_, i) => ({ ...brow(i), date: `2026-11-${String(i + 1).padStart(2, "0")}`, fga: i < 10 ? 10 + (i % 3) - 1 : 16 }));
+  const oj = ctx.opportunity(jump, []);
+  ok(oj.flag_detail.some((x) => x.stat === "fga" && x.dir === "up" && x.recent === 16 && x.earlier === 9.9 && x.z >= ctx.OPP_Z), `real FGA jump flags (${oj.flags.join("; ")})`);
+  const noisy = jump.map((r, i) => ({ ...r, fga: i < 10 ? (i % 2 ? 4 : 18) : [20, 6, 19, 5, 22][i - 10] }));
+  ok(!ctx.opportunity(noisy, []).flags.some((f) => f.startsWith("FGA")), "noisy FGA swing (+19% on SD 7) → no flag");
   // market record: P(bet side) → P(over), both directions of a line count once, pushes dropped
   const gr = (dir, line, mfl, actual, type = "goblin", d = "2026-11-01T19:00:00-04:00") => ({ prop_type: `Points ${dir}`, direction: dir, line, odds_type: type, market_fair_at_line: mfl, market_line_delta: -4, game_start_time: d, outcome: { actual_value: actual } });
   const mr = ctx.marketRecord([gr("OVER", 15.5, 0.82, 20), gr("UNDER", 15.5, 0.18, 20), gr("UNDER", 22.5, 0.7, 20, "standard"), gr("OVER", 20, 0.5, 20, "standard", "2026-11-02T19:00:00-04:00")]);

@@ -113,8 +113,18 @@ export function roleWindow({ rows, allRows = rows, team, teamGames, mates, playe
 // ── opportunity: L5 / L10 vs season ────────────────────────────────────────
 export const BOX_OPP = ["min", "fga", "fg3a", "fta", "usg"];
 export const TRK_OPP = ["touches", "time_of_poss", "drives", "potential_ast", "reb_chances", "cs_fga", "pu_fga"];
-// flag when the recent window moves this much vs season (and the season level is meaningful)
-const OPP_FLAGS = [["potential_ast", "potential assists", 0.2, 2], ["reb_chances", "rebound chances", 0.15, 4], ["touches", "touches", 0.15, 20], ["drives", "drives", 0.25, 3], ["fga", "FGA", 0.2, 5], ["fg3a", "3PA", 0.25, 3], ["usg", "usage", 0.12, 0.12]];
+// Flag a role change when the recent window moves ≥ the share below vs season (season level
+// meaningful) AND is significant vs his own earlier games: z = (recent − earlier) /
+// (game-to-game SD · √(1/n_recent + 1/n_earlier)) ≥ OPP_Z. Backtest (box stats FGA/3PA/FTA/min,
+// last 5 vs earlier, next 3 games), 2026-12-24: any 5-game move stays on its side 64% of the
+// time; the share-only rule (no z) 74–76% but flagged 22–31% of checks; z ≥ 2.5 86–88% on
+// 2–4% of checks, both seasons. Tracking stats have no per-game values (season snapshots
+// differenced), so their SD is his CV on the closest box stat (proxy) × his season level,
+// floored at Poisson √level — an approximation, not backtested.
+export const OPP_Z = 2.5;
+const OPP_FLAGS = [["min", "minutes", 0.15, 15], ["fga", "FGA", 0.2, 5], ["fg3a", "3PA", 0.25, 3], ["usg", "usage", 0.12, 0.12],
+  ["potential_ast", "potential assists", 0.2, 2, "ast"], ["reb_chances", "rebound chances", 0.15, 4, "reb"], ["touches", "touches", 0.15, 20, "fga"], ["drives", "drives", 0.25, 3, "fga"]];
+const sdOf = (v) => { const m = mean(v); return v.length > 1 ? Math.sqrt(v.reduce((a, x) => a + (x - m) ** 2, 0) / (v.length - 1)) : null; };
 /**
  * rows: his box rows (date order). hist: his tracking snapshots [{ date, gp, <TRK_OPP fields> }]
  * (season-to-date per-game averages, one per day). A window's per-game value = difference of
@@ -141,14 +151,29 @@ export function opportunity(rows, hist = []) {
     };
     tracking = { as_of: cur.date, gp: cur.gp, season: Object.fromEntries(TRK_OPP.map((k) => [k, cur[k] ?? null])), l5: win(5), l10: win(10) };
   }
-  const flags = [];
-  for (const [k, lab, th, minLevel] of OPP_FLAGS) {
-    const src = TRK_OPP.includes(k) ? tracking && { season: tracking.season[k], recent: (tracking.l5 ?? tracking.l10)?.[k], n: (tracking.l5 ?? tracking.l10)?.n } : { season: box[k].season, recent: box[k].l5, n: Math.min(5, rows.length) };
-    if (!src || !Number.isFinite(src.season) || !Number.isFinite(src.recent) || src.season < minLevel || rows.length < 8) continue;
-    const d = src.recent / src.season - 1;
-    if (Math.abs(d) >= th) flags.push(`${lab} ${d > 0 ? "up" : "down"} ${Math.round(Math.abs(d) * 100)}% (last ${src.n}: ${k === "usg" ? Math.round(src.recent * 100) + "%" : src.recent} vs ${k === "usg" ? Math.round(src.season * 100) + "%" : src.season} season)`);
+  const flags = [], flag_detail = [];
+  if (rows.length >= 8) for (const [k, lab, th, minLevel, proxy] of OPP_FLAGS) {
+    let season, recent, n, total, sd;
+    if (proxy) {
+      const w = tracking && (tracking.l5 ?? tracking.l10);
+      if (!w) continue;
+      season = tracking.season[k]; recent = w[k]; n = w.n; total = tracking.gp;
+      const pv = rows.map((r) => r[proxy]).filter(Number.isFinite), pm = mean(pv), psd = sdOf(pv);
+      // counts: never below Poisson noise (√level) — a box CV understates it on small levels (drives 3–4)
+      sd = pm > 0 && psd != null && season > 0 ? Math.max((psd / pm) * season, Math.sqrt(season)) : null;
+    } else {
+      const v = rows.map((r) => r[k]).filter(Number.isFinite);
+      season = mean(v); n = Math.min(5, v.length); recent = mean(v.slice(-n)); total = v.length; sd = sdOf(v);
+    }
+    if (![season, recent, sd].every(Number.isFinite) || season < minLevel || sd <= 0 || total - n < 3) continue;
+    const earlier = (season * total - recent * n) / (total - n), d = recent / season - 1;
+    const z = (recent - earlier) / (sd * Math.sqrt(1 / n + 1 / (total - n)));
+    if (Math.abs(d) < th || Math.abs(z) < OPP_Z) continue;
+    const fmt = (x) => (k === "usg" ? Math.round(x * 100) + "%" : r1(x));
+    flags.push(`${lab} ${d > 0 ? "up" : "down"} ${Math.round(Math.abs(d) * 100)}% (last ${n}: ${fmt(recent)} vs ${fmt(earlier)} before, z ${r1(Math.abs(z))}${proxy ? ", SD from " + proxy.toUpperCase() : ""})`);
+    flag_detail.push({ stat: k, dir: d > 0 ? "up" : "down", recent: k === "usg" ? r3(recent) : r1(recent), earlier: k === "usg" ? r3(earlier) : r1(earlier), season: k === "usg" ? r3(season) : r1(season), n, z: r1(z), sd_from: proxy ?? k });
   }
-  return { box, tracking, flags };
+  return { box, tracking, flags, flag_detail };
 }
 
 // ── market record (graded store) ───────────────────────────────────────────
