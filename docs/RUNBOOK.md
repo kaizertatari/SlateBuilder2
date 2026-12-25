@@ -891,6 +891,11 @@ after inactives (~90 min before kickoff).
   the scrape before it failed; the engine also ignores quotes for another game.
   Week 15 (2026-12-19/20) was swept with Dec 2/6 odds before these guards:
   `_calib.mjs` excludes those 13 games' book-priced rows.
+- Leads under forward test (`api/_lib/nfl/leads.js`, from 2026-12-25): every
+  verdict logs `nfl_workload_chg` and `nfl_vacated`, and matching lines are
+  tagged `nfl_lead` (`workload-under`, `teammate-out-goblin`). They change no
+  pick; the running record is in the NFL calibration report. Usage comes from
+  `build-nfl-model` (`players[id].use`).
 - `node scripts/nfl-gameday.mjs` — quiet no-op unless a game kicks off
   within 90 min (kickoffs from the model's schedule, ET); then
   `scrape-nfl-odds --push` + a sweep of those games. The last sweep before

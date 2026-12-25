@@ -89,6 +89,13 @@ function leagueReport(league, raw) {
     pickTable("Picks by CLV sign", clvRows, (r) => (r.clv > 0 ? "beat the close" : r.clv < 0 ? "lost to the close" : "no move"));
   }
 
+  const led = settled.filter((r) => r.lead && r.p_market != null);
+  if (led.length) {
+    console.log("\n  Leads under forward test — logged only, no effect on picks (api/_lib/nfl/leads.js)");
+    pickTable("Leads, lines a top-10 table would show", tablePicks(settled).filter((r) => r.lead), (r) => r.lead);
+    pickTable("Leads, every book-priced line", led, (r) => r.lead);
+  }
+
   const sig = groupBy(settled, (r) => r.stat).map(([k, g]) => [k, sigmaCheck(g), g]).filter(([, c]) => c && c.n >= 10);
   if (sig.length) {
     const tot = sigmaCheck(settled);

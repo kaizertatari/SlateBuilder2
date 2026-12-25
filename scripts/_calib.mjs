@@ -63,6 +63,10 @@ export function normalizeRow(r) {
     actual: num(r.outcome?.actual_value),
     // Closing-line value of the picked side's book price (NFL grader).
     clv: num(r.outcome?.nfl_clv),
+    // Lead under forward test this line matched (api/_lib/nfl/leads.js).
+    lead: r.nfl_lead ?? null,
+    player: r.player,
+    game: r.nfl_game_id ?? null,
   };
 }
 
@@ -84,6 +88,19 @@ export function groupBy(rows, keyFn) {
     g.get(k).push(r);
   }
   return [...g.entries()].sort((a, b) => b[1].length - a[1].length);
+}
+
+/**
+ * The lines a pick table would have shown: per game and line type, the
+ * book-priced lines by edge, one per player, top `size`.
+ */
+export function tablePicks(rows, size = 10) {
+  const priced = rows.filter((r) => r.game && r.p_market != null && r.p_engine != null);
+  return groupBy(priced, (r) => `${r.odds_type}|${r.game}`).flatMap(([, g]) => {
+    const seen = new Set();
+    return [...g].sort((a, b) => (b.p_engine - b.break_even) - (a.p_engine - a.break_even))
+      .filter((r) => !seen.has(r.player) && seen.add(r.player)).slice(0, size);
+  });
 }
 
 /**

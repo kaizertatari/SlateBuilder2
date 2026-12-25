@@ -1,6 +1,6 @@
 // Smoke for the cross-league calibration helpers (scripts/_calib.mjs).
 
-import { normalizeRow, exclusionOf, hitSummary, compareSources, sigmaCheck, unlockChecklist, statOf, overCorrelation } from "./_calib.mjs";
+import { normalizeRow, exclusionOf, hitSummary, compareSources, sigmaCheck, unlockChecklist, statOf, overCorrelation, tablePicks } from "./_calib.mjs";
 
 let pass = 0, fail = 0;
 const check = (name, ok) => { ok ? pass++ : fail++; console.log(`${ok ? "PASS" : "FAIL"}  ${name}`); };
@@ -22,6 +22,11 @@ check("exclusion: push / void / ungraded", exclusionOf({ outcome: { hit_or_miss:
 const wk15 = { nfl_game_id: "2026_15_DEN_LV", outcome: { hit_or_miss: "hit" } };
 check("exclusion: NFL week-15 stale-odds games, book-priced rows only", exclusionOf({ ...wk15, nfl_p_market: 0.6 }) === "stale book odds" && exclusionOf(wk15) === null && exclusionOf({ ...wk15, nfl_p_market: 0.6, nfl_game_id: "2026_15_NE_KC" }) === null);
 check("exclusion: settled counts", exclusionOf({ outcome: { hit_or_miss: "miss" } }) === null);
+
+const tp = (player, p_engine, x = {}) => ({ player, game: "g", odds_type: "standard", p_engine, p_market: p_engine, break_even: 0.577, ...x });
+const table = tablePicks([tp("A", 0.6), tp("A", 0.7), tp("B", 0.55), tp("C", 0.5), tp("D", 0.9, { p_market: null })], 2);
+check("tablePicks: best line per player, book-priced, top N by edge", table.length === 2 && table[0].p_engine === 0.7 && table[1].player === "B");
+check("normalizeRow carries the NFL lead tag", normalizeRow({ league: "NFL", nfl_lead: "workload-under" }).lead === "workload-under");
 
 const rows = [
   { y: 1, p_engine: 0.7, break_even: 0.577, odds_type: "standard" },

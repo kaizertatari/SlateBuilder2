@@ -7,6 +7,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { fitModel } from "../api/_lib/nfl/model.js";
+import { usageProfiles } from "../api/_lib/nfl/leads.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = async (f) => JSON.parse(await fs.readFile(path.join(ROOT, "data", f), "utf8"));
@@ -23,7 +24,10 @@ async function main() {
   // + roster status for the name resolver and gates, the upcoming schedule
   // (closing-line fallback when the odds snapshot has no game line), and the
   // two latest injury-report weeks.
+  // Usage behind the logged-only leads (leads.js); not read by the model.
+  const usage = usageProfiles(pg.rows, model.current);
   for (const [id, p] of Object.entries(model.players)) {
+    if (usage[id]) p.use = usage[id];
     const reg = players.players[id];
     if (!reg) continue;
     p.name = reg.name;

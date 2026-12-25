@@ -29,6 +29,7 @@ import { simulatePlayer, gameContext, priceLine } from "./model.js";
 import { tiltToMarket, tiltedLineProbs } from "../distributions.js";
 import { blendProb, tierForEdge, capTier, clampP, logit, sigmoid } from "../pick-policy.js";
 import { buildPlayerResolver, nflTeam } from "./names.js";
+import { workloadChange, vacatedUsage, leadFor } from "./leads.js";
 
 export const NFL_POLICY = {
   version: 3,
@@ -282,6 +283,11 @@ export function nflVerdict(prop, direction, ctx, policy = NFL_POLICY) {
   }
   if (Number.isFinite(ko) && ko - (ctx.now ?? Date.now()) > 90 * 60 * 1000) rules.push("pre-inactives");
 
+  // Leads under forward test: logged only, after the tier is final.
+  const workload = workloadChange(mp);
+  const vacated = vacatedUsage(ctx.model.players, weeks[g.week], id, team);
+  const lead = leadFor({ oddsType, direction, stat, workload, vacated });
+
   const side = direction.toLowerCase();
   const label = NFL_STAT_LABEL[stat] ?? prop.stat_type;
   const justification = [
@@ -313,6 +319,7 @@ export function nflVerdict(prop, direction, ctx, policy = NFL_POLICY) {
       model_only: modelOnly, injury: inj?.report_status ?? null, pos: mp.pos,
       game_line: { home_margin: g.homeMargin, total: g.total, source: g.lineSource },
       policy_version: policy.version, prob_raw: r3(probRaw), line_shift: shift || null,
+      workload_chg: r3(workload), vacated: r3(vacated), lead,
     },
   };
 }
