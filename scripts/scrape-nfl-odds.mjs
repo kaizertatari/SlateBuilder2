@@ -2,10 +2,12 @@
 // data/nfl-odds.json. Two-sided O/U quotes are de-vigged per book and kept
 // per book (no line shifting here — the verdict layer moves a book price to
 // the PrizePicks line with the model's own distribution shape). Anytime-TD
-// prices are one-sided (raw implied probability, vig included).
+// prices are one-sided (raw implied probability, vig included). Either book can
+// be blocked: the other one's props and game lines are used alone. When both
+// fail the old file is kept and the script exits 1.
 //
 // Output:
-//   { fetched_at, sources, games: { "AWY@HOM": { home, away, start_time,
+//   { fetched_at, sources (books that answered), games: { "AWY@HOM": { home, away, start_time,
 //     total, home_spread } }, by_player: { "<name>": [ { stat, line,
 //     fair_over, books, team, game, start_time, quotes:[ per-book ] } ] },
 //     anytime_td: { "<name>": [ { book, american, implied, team, game } ] } }
@@ -16,7 +18,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { normalizeName } from "../api/_lib/string-utils.js";
-import { DK_OU, DK_TD, FD_OU, FD_TD_TAB, dkEvents, dkGameLines, parseDkOU, parseDkTd, parseFdOU, parseFdTd, fdEvent } from "../api/_lib/nfl/market.js";
+import { DK_OU, DK_TD, FD_OU, FD_TD_TAB, dkEvents, dkGameLines, parseDkOU, parseDkTd, parseFdOU, parseFdTd, fdEvent, fdGameLines } from "../api/_lib/nfl/market.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const OUTPUT = path.join(ROOT, "data/nfl-odds.json");
@@ -54,6 +56,7 @@ async function scrapeDk() {
 
 async function scrapeFd() {
   const cmp = await jsonFetch(`${FD}/content-managed-page?page=CUSTOM&customPageId=nfl&${FD_C}`);
+  if (!cmp) throw new Error("FanDuel NFL page failed");
   const evs = cmp?.attachments?.events || {};
   const ids = new Set(Object.values(cmp?.attachments?.markets || {}).filter((m) => m.marketType === "MONEY_LINE").map((m) => String(m.eventId)));
   const horizon = Date.now() + DAYS * 86400000;
@@ -68,7 +71,16 @@ async function scrapeFd() {
     const t = await jsonFetch(`${FD}/event-page?eventId=${id}&tab=${FD_TD_TAB}&${FD_C}`);
     if (t) tds.push(...parseFdTd(t.attachments, ev));
   }
-  return { quotes, tds };
+  return { games: fdGameLines(cmp.attachments), quotes, tds };
+}
+
+/** Run one book's scrape; a failure is reported and yields nothing. */
+export async function tryBook(name, scrape) {
+  try { return { ok: true, ...(await scrape()) }; }
+  catch (e) {
+    console.error(`  ! ${name} failed (${e.message}) — continuing without it`);
+    return { ok: false, games: {}, quotes: [], tds: [] };
+  }
 }
 
 /**
@@ -105,19 +117,19 @@ export function combineQuotes(quotes, tds) {
 
 async function main() {
   console.log("scrape-nfl-odds: DraftKings...");
-  const dk = await scrapeDk();
+  const dk = await tryBook("DraftKings", scrapeDk);
   console.log(`  ${Object.keys(dk.games).length} games, ${dk.quotes.length} O/U quotes, ${dk.tds.length} anytime-TD prices`);
   console.log(`FanDuel (games within ${DAYS} days)...`);
-  let fd = { quotes: [], tds: [] };
-  try { fd = await scrapeFd(); } catch (e) { console.error(`  FanDuel failed (${e.message}) — DraftKings only`); }
-  console.log(`  ${fd.quotes.length} O/U quotes, ${fd.tds.length} anytime-TD prices`);
+  const fd = await tryBook("FanDuel", scrapeFd);
+  const games = { ...fd.games, ...dk.games }; // DraftKings' line wins when both have the game
+  console.log(`  ${Object.keys(fd.games).length} games, ${fd.quotes.length} O/U quotes, ${fd.tds.length} anytime-TD prices`);
   const { by_player, anytime_td } = combineQuotes([...dk.quotes, ...fd.quotes], [...dk.tds, ...fd.tds]);
   const rows = Object.values(by_player).flat();
   const byStat = {};
   for (const r of rows) byStat[r.stat] = (byStat[r.stat] || 0) + 1;
-  const result = { fetched_at: new Date().toISOString(), sources: ["draftkings", "fanduel"], games: dk.games, by_player, anytime_td,
+  const result = { fetched_at: new Date().toISOString(), sources: [dk.ok && "draftkings", fd.ok && "fanduel"].filter(Boolean), games, by_player, anytime_td,
     total_props: rows.length, total_players: Object.keys(by_player).length, two_book_props: rows.filter((r) => r.books > 1).length, by_stat: byStat };
-  if (!rows.length && !Object.keys(dk.games).length) {
+  if (!rows.length && !Object.keys(games).length) {
     // Blocked or empty response — keep the last snapshot instead of wiping it.
     console.error("  nothing scraped — data/nfl-odds.json left unchanged");
     process.exitCode = 1;

@@ -253,7 +253,11 @@ shrinks as games tip off.
 6. NBA player signals → NBA player profiles → bbref splits.
 7. NFL data, model and profiles; then EPL data, model, odds and profiles.
 
-Each step runs even if an earlier one failed, and the summary lists failures.
+Each step runs even if an earlier one failed. The run ends with an alert:
+`ALL UPDATED`, or `NOT UPDATED` / `PARTLY UPDATED` with each step, the reason and
+how old the data still in use is (copy in `logs\refresh-all-status.txt`, exit 1 on
+any failure). It checks the files, not only exit codes, so a refused board or a
+blocked sportsbook shows up (`scripts/_refresh-checks.mjs`; add new steps there).
 
 Flags:
 - `--leagues NBA,NFL` (default `NBA,NFL,EPL`)
@@ -847,7 +851,8 @@ after inactives (~90 min before kickoff).
   for parameter changes (`--params` override).
 - `npm run scrape-nfl-odds` → `data/nfl-odds.json` (DraftKings league 88808,
   Node fetch — curl is 403'd; FanDuel event tabs). Props post only a few
-  days before each game.
+  days before each game. If one book is blocked the other is used alone
+  (`sources` lists who answered); if both are, the old file is kept, exit 1.
 - `npm run refresh-nfl-prizepicks [-- --league-id N]` → `data/nfl-pp-lines.json`
   (its own snapshot, like EPL's). NFL is **league 9** (confirmed 2026-10-14:
   4,352 props, 83% goblin/demon). The script refuses to write unless ≥80% of
@@ -881,7 +886,11 @@ after inactives (~90 min before kickoff).
 
 - `npm run sweep-nfl-board [-- --within-hours N] [-- --dry-run]` prices
   every line on the NFL board (both sides of standard lines, OVER only on
-  goblin/demon) and logs it to Axiom (`source: "nfl-sweep"`).
+  goblin/demon) and logs it to Axiom (`source: "nfl-sweep"`). It refuses to
+  run (exit 1, nothing logged) when the odds snapshot is over 6h old, i.e. when
+  the scrape before it failed; the engine also ignores quotes for another game.
+  Week 15 (2026-12-19/20) was swept with Dec 2/6 odds before these guards:
+  `_calib.mjs` excludes those 13 games' book-priced rows.
 - `node scripts/nfl-gameday.mjs` — quiet no-op unless a game kicks off
   within 90 min (kickoffs from the model's schedule, ET); then
   `scrape-nfl-odds --push` + a sweep of those games. The last sweep before

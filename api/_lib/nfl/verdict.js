@@ -121,12 +121,19 @@ export function buildNflContext({ model, odds = null, now = Date.now() }) {
   const player = buildPlayerResolver(model.players);
   // Book quotes keyed by gsis id.
   const props = new Map(), anytime = new Map();
+  // FanDuel quotes carry no team (all of them when DraftKings is blocked), so
+  // try both sides of the quote's game: that settles same-name players.
+  const quoted = (name, q) => {
+    if (q?.team || !q?.game) return player(name, q?.team ?? null);
+    const [away, home] = q.game.split("@");
+    return player(name, away) ?? player(name, home);
+  };
   for (const [name, list] of Object.entries(odds?.by_player || {})) {
-    const id = player(name, list[0]?.team ?? null);
+    const id = quoted(name, list[0]);
     if (id) props.set(id, list);
   }
   for (const [name, list] of Object.entries(odds?.anytime_td || {})) {
-    const id = player(name, list[0]?.team ?? null);
+    const id = quoted(name, list[0]);
     if (id) anytime.set(id, list);
   }
   return { model, odds, player, props, anytime, sims: new Map(), tilts: new Map(), now };
@@ -154,14 +161,17 @@ function skip(base, reason, detail = null) {
 }
 
 // The books' de-vigged P(over) for this player/stat: { line, fair_over, books }.
-function bookQuote(ctx, id, stat, policy) {
+// Only quotes for THIS game count: a leftover odds snapshot still holds the
+// player's previous game (week 15, 2026-12-19/20, was priced off Dec 2/6 odds).
+function bookQuote(ctx, id, stat, gameKey, policy) {
+  const sameGame = (q) => !q.game || q.game === gameKey;
   if (stat === "rush_rec_td") {
-    const list = ctx.anytime.get(id);
-    if (!list?.length) return null;
+    const list = (ctx.anytime.get(id) || []).filter(sameGame);
+    if (!list.length) return null;
     const imp = list.reduce((a, q) => a + q.implied, 0) / list.length;
     return { line: 0.5, fair_over: clampP(imp / policy.tdOverround), books: list.length, kind: "anytime" };
   }
-  const list = (ctx.props.get(id) || []).filter((q) => q.stat === stat && q.fair_over != null);
+  const list = (ctx.props.get(id) || []).filter((q) => q.stat === stat && q.fair_over != null && sameGame(q));
   if (!list.length) return null;
   const q = list.sort((a, b) => (b.books ?? 1) - (a.books ?? 1))[0];
   return { line: q.line, fair_over: q.fair_over, books: q.books ?? 1, kind: "ou" };
@@ -212,7 +222,7 @@ export function nflVerdict(prop, direction, ctx, policy = NFL_POLICY) {
   // distance-weighted); the model's Fantasy Score is the offensive formula.
   if (stat === "fantasy" && (mp.pos === "K" || mp.pos === "P")) return skip(base, "unsupported_stat", "Kicker Fantasy Score isn't modelled");
 
-  const quote = bookQuote(ctx, id, stat, policy);
+  const quote = bookQuote(ctx, id, stat, g.key, policy);
   if (mp.pos === "QB" && PASSING.has(stat)) {
     const starter = ctx.model.qbStarters?.[team]?.player_id;
     if (starter && starter !== id && !quote) return skip(base, "qb_not_starter", `${name} isn't ${team}'s last starter and no book prices his passing`);

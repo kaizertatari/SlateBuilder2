@@ -2,8 +2,8 @@
 // combine in scripts/scrape-nfl-odds.mjs, on payloads shaped like the live
 // DraftKings / FanDuel responses (verified 2026-10-13).
 
-import { teamAbbr, dkEvents, dkGameLines, parseDkOU, parseDkTd, parseFdOU, parseFdTd, fdEvent, FD_OU } from "../api/_lib/nfl/market.js";
-import { combineQuotes } from "./scrape-nfl-odds.mjs";
+import { teamAbbr, dkEvents, dkGameLines, parseDkOU, parseDkTd, parseFdOU, parseFdTd, fdEvent, fdGameLines, FD_OU } from "../api/_lib/nfl/market.js";
+import { combineQuotes, tryBook } from "./scrape-nfl-odds.mjs";
 
 let pass = 0, fail = 0;
 const check = (name, ok, info = "") => { ok ? pass++ : fail++; console.log(`${ok ? "PASS" : "FAIL"}  ${name}${ok || !info ? "" : ` — ${info}`}`); };
@@ -64,6 +64,14 @@ check("combine: consensus over books on DraftKings' line", dar.line === 220.5 &&
 check("combine: off-line book kept in quotes, out of consensus", dar.quotes.some((q) => q.line === 222.5));
 check("combine: team comes from DraftKings; a FanDuel-only player stays null", by_player["Kenneth Walker III"][0].team === null && dar.team === "SEA");
 check("combine: anytime TD grouped per player across books", anytime_td["Jaxon Smith-Njigba"].length === 2 && anytime_td["Jaxon Smith-Njigba"].every((q) => q.team === "SEA"));
+
+const fgl = fdGameLines({ events: { 9: { name: "Seattle Seahawks @ Denver Broncos", openDate: "2026-10-16T00:15:00Z" } }, markets: {
+  s: { marketType: "MATCH_HANDICAP_(2-WAY)", eventId: 9, runners: [{ runnerName: "Seattle Seahawks", handicap: -2.5 }, { runnerName: "Denver Broncos", handicap: 2.5 }] },
+  t: { marketType: "TOTAL_POINTS_(OVER/UNDER)", eventId: 9, runners: [{ runnerName: "Over", handicap: 40.5 }, { runnerName: "Under", handicap: 40.5 }] },
+} });
+check("FD game lines match the DraftKings shape", JSON.stringify(fgl) === JSON.stringify(gl), JSON.stringify(fgl));
+const down = await tryBook("DraftKings", async () => { throw new Error("test 403"); });
+check("a blocked book yields nothing instead of stopping the scrape", down.ok === false && down.quotes.length === 0 && (await tryBook("FanDuel", async () => ({ games: fgl, quotes: fd, tds: ftd }))).quotes.length === 2);
 
 console.log(`\nsmoke-nfl-market: ${pass} PASS, ${fail} FAIL`);
 if (fail) process.exit(1);
