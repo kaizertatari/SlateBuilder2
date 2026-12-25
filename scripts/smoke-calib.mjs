@@ -19,6 +19,8 @@ check("pre-filtered SKIP is not bettable", !normalizeRow({ league: "NBA", tier: 
 
 check("exclusion: post-kickoff", exclusionOf({ logged_after_kickoff: true, outcome: { hit_or_miss: "hit" } }) === "logged after kickoff");
 check("exclusion: push / void / ungraded", exclusionOf({ outcome: { hit_or_miss: "push" } }) === "push" && exclusionOf({ outcome: { hit_or_miss: "void" } }) === "void" && exclusionOf({}) === "ungraded");
+const wk15 = { nfl_game_id: "2026_15_DEN_LV", outcome: { hit_or_miss: "hit" } };
+check("exclusion: NFL week-15 stale-odds games, book-priced rows only", exclusionOf({ ...wk15, nfl_p_market: 0.6 }) === "stale book odds" && exclusionOf(wk15) === null && exclusionOf({ ...wk15, nfl_p_market: 0.6, nfl_game_id: "2026_15_NE_KC" }) === null);
 check("exclusion: settled counts", exclusionOf({ outcome: { hit_or_miss: "miss" } }) === null);
 
 const rows = [

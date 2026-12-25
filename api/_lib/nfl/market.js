@@ -161,3 +161,30 @@ export function fdEvent(e) {
   const away = teamAbbr(a), home = teamAbbr(h);
   return away && home ? { home, away, game: `${away}@${home}`, start_time: e.openDate ?? null } : null;
 }
+
+/** FD NFL page attachments → game lines, same shape as dkGameLines. */
+export function fdGameLines(attachments) {
+  const games = {};
+  for (const m of Object.values(attachments?.markets || {})) {
+    if (m.marketType !== "MATCH_HANDICAP_(2-WAY)" && m.marketType !== "TOTAL_POINTS_(OVER/UNDER)") continue;
+    const ev = fdEvent(attachments.events?.[m.eventId]);
+    if (!ev) continue;
+    const g = (games[ev.game] ??= { home: ev.home, away: ev.away, start_time: ev.start_time, total: null, home_spread: null });
+    for (const r of m.runners || []) {
+      if (r.handicap == null) continue;
+      if (m.marketType === "TOTAL_POINTS_(OVER/UNDER)") { if (/^over/i.test(r.runnerName)) g.total = r.handicap; }
+      else if (teamAbbr(r.runnerName) === ev.home) g.home_spread = r.handicap;
+    }
+  }
+  return games;
+}
+
+// Oldest odds snapshot the board sweep may log verdicts from. Both callers
+// scrape right before sweeping, so an older one means the scrape failed.
+export const MAX_SWEEP_ODDS_AGE_H = 6;
+
+/** True when an odds snapshot is too old to sweep with (or has no timestamp). */
+export function oddsTooOld(fetchedAt, now = Date.now(), maxHours = MAX_SWEEP_ODDS_AGE_H) {
+  const t = Date.parse(fetchedAt);
+  return !Number.isFinite(t) || now - t > maxHours * 3600000;
+}

@@ -3,6 +3,7 @@
 // handcrafted model + odds snapshot so a data refresh can't move it.
 
 import { buildNflContext, nflVerdict, mapNflStat, kickoffOf, NFL_POLICY } from "../api/_lib/nfl/verdict.js";
+import { oddsTooOld } from "../api/_lib/nfl/market.js";
 import { buildPlayerResolver, nflTeam, normName } from "../api/_lib/nfl/names.js";
 import { NFL_MODEL_PARAMS } from "../api/_lib/nfl/model.js";
 import { tiltToMarket, tiltedLineProbs, sampleLineProbs, mulberry32, sampleNormal } from "../api/_lib/distributions.js";
@@ -118,6 +119,16 @@ check("gate: stat that doesn't apply to the player", v(prop("Jason Myers", "Pass
 check("gate: kicker Fantasy Score is unsupported, not a wrong position", v(prop("Jason Myers", "Fantasy Score", 8)).skip_reason === "unsupported_stat");
 check("game line comes from the books (home margin = −home spread)", atBook.detail.game_line.source === "books" && atBook.detail.game_line.home_margin === -2.5);
 check("PrizePicks team spelling LAR-style resolves through the same path", v(prop("Sam Darnold", "Pass Yards", 195.5, { player_team: "Seattle Seahawks", opponent: "DEN" })).tier === soft.tier);
+
+// ─── Leftover odds (week 15, 2026) ───────────────────────────────────────────
+const otherGame = (o) => Object.fromEntries(Object.entries(o).map(([k, l]) => [k, l.map((x) => ({ ...x, game: "SEA@SF" }))]));
+const oldCtx = buildNflContext({ model, odds: { ...odds, by_player: otherGame(odds.by_player), anytime_td: otherGame(odds.anytime_td) }, now: NOW });
+const oldP = v(prop("Sam Darnold", "Pass Yards", 195.5), "OVER", oldCtx), oldTd = v(prop("Jaxon Smith-Njigba", "Rush+Rec TDs", 0.5), "OVER", oldCtx);
+check("a quote for another game is ignored → model-only, not tiered", [oldP, oldTd].every((x) => x.detail.model_only && x.detail.p_market === null && x.tier === "SKIP"), JSON.stringify(oldP.detail));
+const twins = { ...model, players: { ...model.players, twinKc: wr("Jaxon Smith-Njigba", { team: "KC", last: { season: 2026, week: 6 } }) } };
+const fdOnly = buildNflContext({ model: twins, odds: { ...odds, by_player: { "Jaxon Smith-Njigba": [{ stat: "rec_yds", line: 70.5, fair_over: 0.5, books: 1, team: null, game: "SEA@DEN" }] } }, now: NOW });
+check("a FanDuel quote with no team resolves to the player in that game", fdOnly.props.has("wr1") && !fdOnly.props.has("twinKc"));
+check("oddsTooOld: 6h limit, missing timestamp counts as old", !oddsTooOld("2026-10-14T07:00:00Z", NOW) && oddsTooOld("2026-10-14T05:00:00Z", NOW) && oddsTooOld(null, NOW));
 
 console.log(`\n${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

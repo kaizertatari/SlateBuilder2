@@ -19,11 +19,20 @@ const prob = (x) => { const p = num(x); return p != null && p > 0 && p < 1 ? p :
 
 export const statOf = (r) => r.epl_stat ?? r.nfl_stat ?? (r.prop_type ? String(r.prop_type).replace(/\s+(OVER|UNDER)\s*$/i, "").trim() : null);
 
+// NFL games swept while DraftKings blocked the odds scrape: their book prices
+// came from 2026-12-02 / 12-06 snapshots (other games), so P, edge and tier are
+// invalid. Actuals and PrizePicks lines are fine; rows with no book price count.
+export const NFL_STALE_ODDS_GAMES = new Set([
+  "SEA_PHI", "ATL_WAS", "BAL_PIT", "CIN_CAR", "CLE_NYG", "DAL_LA", "DEN_LV",
+  "DET_MIN", "IND_TEN", "JAX_HOU", "MIA_GB", "NO_TB", "NYJ_ARI",
+].map((g) => `2026_15_${g}`));
+
 /** Why a row is left out of calibration, or null when it counts. */
 export function exclusionOf(r) {
   if (r.logged_after_kickoff) return "logged after kickoff";
   const hm = r.outcome?.hit_or_miss;
   if (hm !== "hit" && hm !== "miss") return hm || "ungraded";
+  if (r.nfl_p_market != null && NFL_STALE_ODDS_GAMES.has(r.nfl_game_id)) return "stale book odds";
   return null;
 }
 

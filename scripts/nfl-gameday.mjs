@@ -48,7 +48,7 @@ async function main() {
   }
   // --push keeps the deployed app's Blob odds in step with the sweep.
   const oddsRc = run("scrape-nfl-odds.mjs", ["--push"]);
-  if (oddsRc !== 0) console.warn(`  ! odds refresh exit ${oddsRc} — sweeping with the last odds snapshot`);
+  if (oddsRc !== 0) console.warn(`  ! odds refresh exit ${oddsRc} — the sweep only runs if the last odds snapshot is recent`);
   const sweepRc = run("sweep-nfl-board.mjs", ["--within-hours", String((WINDOW_MIN + 5) / 60)]);
   if (sweepRc !== 0) process.exitCode = sweepRc;
 }

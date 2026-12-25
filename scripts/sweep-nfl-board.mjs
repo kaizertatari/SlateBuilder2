@@ -7,7 +7,9 @@
 // then carries the closing book price, which the grader turns into CLV.
 // Running it more than once is fine — the grader and the reports keep, per
 // line, the LAST verdict priced before kickoff. Lines whose kickoff has
-// passed are never priced (engine gate).
+// passed are never priced (engine gate). Refuses to run (exit 1, nothing
+// logged) when the odds snapshot is over MAX_SWEEP_ODDS_AGE_H old: verdicts
+// priced off old odds would poison the graded store.
 //
 // Usage: npm run sweep-nfl-board  [-- --within-hours 2] [-- --dry-run]
 //   --within-hours N   only games kicking off in the next N hours
@@ -16,6 +18,7 @@
 import { loadEnvLocal } from "./_env.mjs";
 import { getNflContext, readNflLines } from "../api/_lib/nfl/store.js";
 import { nflVerdict } from "../api/_lib/nfl/verdict.js";
+import { oddsTooOld, MAX_SWEEP_ODDS_AGE_H } from "../api/_lib/nfl/market.js";
 import { logNflVerdicts } from "../api/_lib/verdict-logger.js";
 
 loadEnvLocal();
@@ -27,6 +30,11 @@ const WITHIN_MS = wIdx >= 0 ? Number(args[wIdx + 1]) * 3600000 : Infinity;
 async function main() {
   const [lines, ctx] = await Promise.all([readNflLines(), getNflContext()]);
   const now = Date.now();
+  if (oddsTooOld(ctx.odds?.fetched_at, now)) {
+    console.error(`=== sweep-nfl-board === REFUSED: odds snapshot from ${ctx.odds?.fetched_at ?? "—"} is over ${MAX_SWEEP_ODDS_AGE_H}h old — nothing priced or logged. Fix scrape-nfl-odds and re-run.`);
+    process.exitCode = 1;
+    return;
+  }
   const verdicts = [];
   const tiers = {};
   const gates = {};

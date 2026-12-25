@@ -246,7 +246,8 @@ export async function scrapeAllOdds({ leagues = ["WNBA", "NBA"], write = true, o
     books_coverage,
     per_league: Object.fromEntries(per.map((r) => [r.league, { total_props: r.total_props, total_players: r.total_players }])),
   };
-  if (write) { await fs.writeFile(outputPath, JSON.stringify(combined, null, 2) + "\n"); console.log(`  Written to ${path.relative(ROOT, outputPath)}`); }
+  if (write && !combined.total_props) console.error(`  nothing scraped — ${path.relative(ROOT, outputPath)} left unchanged`);
+  else if (write) { await fs.writeFile(outputPath, JSON.stringify(combined, null, 2) + "\n"); console.log(`  Written to ${path.relative(ROOT, outputPath)}`); }
   return combined;
 }
 
@@ -275,7 +276,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     .then((r) => {
       console.log(`\nDone: ${r.total_props} props / ${r.total_players} players across ${(r.leagues || []).join("+")}. Per-league: ${JSON.stringify(r.per_league)}. Book coverage: ${JSON.stringify(r.books_coverage)}`);
       if (r.persisted_to) console.log(`  Pushed to blob: ${r.persisted_to}`);
-      else if (r.skipped_push) console.log(`  ${r.skipped_push}`);
+      else if (r.skipped_push) { console.log(`  ${r.skipped_push}`); process.exitCode = 1; }
       else console.log("  (BLOB_READ_WRITE_TOKEN not set — wrote file only; deployed app keeps its bundled odds)");
     })
     .catch((e) => { console.error("Fatal:", e.message); process.exit(1); });

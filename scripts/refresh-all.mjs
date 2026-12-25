@@ -3,8 +3,10 @@
 // team and player analysis reads — NBA player pool, game logs, box scores, opponent/team models,
 // team defense, player tracking, graded store, player signals + profiles
 // (injuries from the pregame capture, line movement from the odds history),
-// splits; NFL + EPL data, models and profiles. Each step runs even if an earlier one failed;
-// the summary lists what did not update.
+// splits; NFL + EPL data, models and profiles. Each step runs even if an earlier one failed.
+// The run ends with an alert naming everything that did NOT update (or only partly did),
+// checked against the files themselves (_refresh-checks.mjs) — also saved to
+// logs/refresh-all-status.txt. Exit 1 when anything failed.
 //
 // Board: if data/pp-import/ has no file saved in the last 2h, opens
 //   https://api.prizepicks.com/projections?per_page=10&single_stat=true
@@ -25,6 +27,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { checkStep, alertText, fileReader } from "./_refresh-checks.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const IMPORT_DIR = path.join(ROOT, "data/pp-import");
@@ -189,13 +192,22 @@ if (flag("--plan")) {
 }
 
 const results = [];
+const read = fileReader(ROOT);
 if (!flag("--no-board")) {
   console.log("\n##### PrizePicks board (all leagues) #####");
-  if (await getBoard()) {
-    const r = spawnSync(node("refresh-pp-import.mjs"), { stdio: "inherit", shell: true, cwd: ROOT });
-    results.push(["PP board import", r.status === 0 ? "done (per-league status above)" : `FAILED (exit ${r.status})`]);
-  } else {
-    results.push(["PP board import", "SKIPPED (no saved file)"]);
+  const startedAt = Date.now();
+  let exit = 0, problem = "no board file was saved";
+  let have = false;
+  try {
+    have = await getBoard();
+  } catch (e) {
+    problem = `board file error: ${e.message}`;
+    console.error(`  ${problem}`);
+  }
+  if (have) exit = spawnSync(node("refresh-pp-import.mjs"), { stdio: "inherit", shell: true, cwd: ROOT }).status;
+  for (const L of LEAGUES) {
+    const r = checkStep(`${L} board`, { exit, startedAt, read });
+    results.push(have ? r : { ...r, state: "failed", detail: [problem, r.detail].filter(Boolean).join("; ") });
   }
 }
 
@@ -203,9 +215,13 @@ for (const [name, cmd] of steps) {
   console.log(`\n##### ${name} #####`);
   const t = Date.now();
   const r = spawnSync(cmd, { stdio: "inherit", shell: true, cwd: ROOT });
-  results.push([name, `${r.status === 0 ? "ok" : `FAILED (exit ${r.status})`}  ${Math.round((Date.now() - t) / 1000)}s`]);
+  results.push({ ...checkStep(name, { exit: r.status, startedAt: t, read }), secs: Math.round((Date.now() - t) / 1000) });
 }
 
-console.log("\n##### summary #####");
-for (const [name, status] of results) console.log(`  ${name.padEnd(22)} ${status}`);
-process.exit(results.some(([, s]) => /FAILED/.test(s)) ? 1 : 0);
+const LABEL = { ok: "ok", partial: "PARTLY UPDATED", failed: "NOT UPDATED" };
+const summary = results.map((r) => `  ${r.name.padEnd(22)} ${LABEL[r.state]}${r.secs != null ? `  ${r.secs}s` : ""}`).join("\n");
+const alert = alertText(results);
+console.log(`\n##### summary #####\n${summary}\n\n${alert}`);
+fs.mkdirSync(path.join(ROOT, "logs"), { recursive: true });
+fs.writeFileSync(path.join(ROOT, "logs/refresh-all-status.txt"), `refresh:all finished ${new Date().toISOString()}\n${summary}\n\n${alert}\n`);
+process.exit(results.some((r) => r.state === "failed") ? 1 : 0);
