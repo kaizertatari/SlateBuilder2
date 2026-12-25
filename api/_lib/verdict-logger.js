@@ -462,6 +462,10 @@ export function logNflVerdicts(verdicts, { source = "analyze-all" } = {}) {
     nfl_model_only: v.detail?.model_only ?? null,
     nfl_injury: v.detail?.injury ?? null,
     nfl_policy_version: v.detail?.policy_version ?? null,
+    // Leads under forward test (api/_lib/nfl/leads.js) — logged, never used.
+    nfl_workload_chg: v.detail?.workload_chg ?? null,
+    nfl_vacated: v.detail?.vacated ?? null,
+    nfl_lead: v.detail?.lead ?? null,
     pre_filtered: !!v.pre_filtered,
     skip_reason: v.skip_reason ?? null,
     rules_fired: v.rules_fired ?? null,

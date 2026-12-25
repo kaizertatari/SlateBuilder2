@@ -3,6 +3,7 @@
 // handcrafted model + odds snapshot so a data refresh can't move it.
 
 import { buildNflContext, nflVerdict, mapNflStat, kickoffOf, NFL_POLICY } from "../api/_lib/nfl/verdict.js";
+import { usageProfiles, workloadChange } from "../api/_lib/nfl/leads.js";
 import { oddsTooOld } from "../api/_lib/nfl/market.js";
 import { buildPlayerResolver, nflTeam, normName } from "../api/_lib/nfl/names.js";
 import { NFL_MODEL_PARAMS } from "../api/_lib/nfl/model.js";
@@ -129,6 +130,19 @@ const twins = { ...model, players: { ...model.players, twinKc: wr("Jaxon Smith-N
 const fdOnly = buildNflContext({ model: twins, odds: { ...odds, by_player: { "Jaxon Smith-Njigba": [{ stat: "rec_yds", line: 70.5, fair_over: 0.5, books: 1, team: null, game: "SEA@DEN" }] } }, now: NOW });
 check("a FanDuel quote with no team resolves to the player in that game", fdOnly.props.has("wr1") && !fdOnly.props.has("twinKc"));
 check("oddsTooOld: 6h limit, missing timestamp counts as old", !oddsTooOld("2026-10-14T07:00:00Z", NOW) && oddsTooOld("2026-10-14T05:00:00Z", NOW) && oddsTooOld(null, NOW));
+
+// ─── Leads (logged only) ─────────────────────────────────────────────────────
+const pgRow = (player_id, week, targets, rush_att = 0, team = "SEA") => ({ player_id, season: 2026, week, team, targets, rush_att });
+const use = usageProfiles([4, 4, 4, 8, 8, 8].map((t, i) => pgRow("wr1", i + 1, t)).concat([1, 2, 3].map((w) => pgRow("wrOut", w, 6)), [{ ...pgRow("wr1", 9, 50), season: 2025 }]), 2026);
+check("usageProfiles: this season only, last 3 vs season", use.wr1.n === 6 && use.wr1.touch === 6 && use.wr1.touch3 === 8 && use.wrOut.tgt === 6);
+check("workloadChange: up a third; too few games → null", near(workloadChange({ pos: "WR", use: use.wr1 }), 1 / 3) && workloadChange({ pos: "WR", use: use.wrOut }) === null);
+const withUse = { ...model, players: { ...model.players, wr1: { ...model.players.wr1, use: use.wr1 }, wrOut: { ...model.players.wrOut, use: use.wrOut } } };
+const leadCtx = buildNflContext({ model: withUse, odds, now: NOW });
+const jsn = (ot, d, c) => v(prop("Jaxon Smith-Njigba", "Receiving Yards", 60.5, { odds_type: ot }), d, c);
+check("lead tags: standard UNDER on rising workload, goblin OVER with a teammate out", jsn("standard", "UNDER", leadCtx).detail.lead === "workload-under" && jsn("goblin", "OVER", leadCtx).detail.lead === "teammate-out-goblin" && jsn("standard", "OVER", leadCtx).detail.lead === null && jsn("goblin", "OVER", leadCtx).detail.vacated === 6);
+const plain = (x) => JSON.stringify([x.tier, x.verdict, x.prob, x.edge, x.flags, x.rules_fired]);
+check("leads never change the verdict", [["standard", "OVER"], ["standard", "UNDER"], ["goblin", "OVER"], ["demon", "OVER"]].every(([o, d]) => plain(jsn(o, d, leadCtx)) === plain(jsn(o, d, ctx))));
+check("a model without usage data still prices, lead null", jsn("standard", "UNDER", ctx).detail.lead === null && jsn("standard", "UNDER", ctx).prob != null);
 
 console.log(`\n${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
